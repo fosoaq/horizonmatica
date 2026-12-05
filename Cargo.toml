@@ -1,0 +1,15 @@
+[package]
+name = "horizonmatica"
+version = "0.7.2"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Horizonmatica for Horizon, a native mod: Litematica's schematics and printer."
+
+# The mod's crate: the game-free crates (src/core, src/menus, with their own tests) and the
+# overlay's hand-off to the render library. The logic, which needs the game's types, is in the
+# support modules and the `[[native.mixin]]` helpers, compiled into the game's function copies.
+[dependencies]
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+horizonmatica-core = { path = "src/core" }
+horizonmatica-menus = { path = "src/menus" }

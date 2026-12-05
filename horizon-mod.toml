@@ -1,0 +1,213 @@
+id = "horizonmatica"
+name = "Horizonmatica"
+version = "0.7.2"
+description = "Litematica for Horizon: load .litematic schematics, see them as ghost blocks, check what is built against them, list the materials and print them block by block. Commands /horizonmatica and /hm; the menu takes the Debug Options screen (F3+F6)."
+authors = ["fosoaq", "keksi2k"]
+license = "MIT"
+credits = "A copy of keksi2k/horizonmatica 0.3.2 and keksi2k/horizon-menus (MIT)."
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+# Horizonmatica reads and drives the game's internals (its world, chat tree, Debug Options
+# screen): it builds only on the Mors fork commit Mors itself is pinned to.
+[native]
+game = "26.3"
+horizon = "1c7d0b294f63a02f1444d7b1d475e9ae18e273e4"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# The logic: schematics, placement, verifier, overlay, printer, commands, HUD.
+# The game's host methods by the names the glue was written with (`src/compat.rs`).
+[[native.module]]
+id = "compat"
+file = "crates/horizon-client/src/game.rs"
+name = "horizonmatica_compat"
+source = "src/compat.rs"
+
+[[native.module]]
+id = "game"
+file = "crates/horizon-client/src/game.rs"
+name = "horizonmatica_game"
+source = "src/game.rs"
+
+# The menu's game side (horizon-menus), drawn on the Debug Options screen.
+[[native.module]]
+id = "menus_game"
+file = "crates/horizon-client/src/game.rs"
+name = "horizonmatica_menus"
+source = "src/menus_game.rs"
+
+# The overlay's GPU side: the scene the game publishes, drawn after the world.
+[[native.module]]
+id = "bridge"
+file = "crates/horizon-client/src/game.rs"
+name = "horizonmatica_bridge"
+source = "src/bridge.rs"
+
+# Each client tick: verifier scan, overlay rebuild, printer.
+[[native.mixin]]
+id = "tick"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::client_tick_post::Game<'_>::native_client_tick_post"
+helper = "src/mixins/tick.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Each frame: keeps the renderer's options in step and clears it outside a world.
+[[native.mixin]]
+id = "frame"
+kind = "HEAD"
+target = "horizon_client::game::extras::Game<'_>::extras_frame"
+helper = "src/mixins/frame.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# The info box and the material list.
+[[native.mixin]]
+id = "hud"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::render_gui_post::Game<'_>::native_render_gui_post"
+helper = "src/mixins/hud.rs"
+bindings = [
+  { name = "game", ty = "&Game<'_>", value = "self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *draw" },
+  { name = "corners", ty = "&mut horizon_client::extras_hud::Corners", value = "&mut *corners" },
+]
+
+[[native.mixin]]
+id = "key"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::input_key::Game<'_>::native_input_key"
+helper = "src/mixins/key.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "key", ty = "&str", value = "key" },
+  { name = "action", ty = "mod_api::KeyAction", value = "action" },
+]
+
+[[native.mixin]]
+id = "wheel"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_mouse_scrolling"
+helper = "src/mixins/wheel.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "scroll", ty = "[f64; 2]", value = "scroll" },
+  { name = "canceled", ty = "&mut bool", value = "&mut *canceled" },
+]
+
+# The selection tool's clicks, and a middle click picking a block the schematic wants.
+[[native.mixin]]
+id = "mouse"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::play_input::Game<'_>::play_mouse"
+helper = "src/mixins/mouse.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "button", ty = "winit::event::MouseButton", value = "button" },
+  { name = "pressed", ty = "bool", value = "pressed" },
+]
+
+# `/horizonmatica ...` and `/hm ...`, run on the client before the server sees them.
+[[native.mixin]]
+id = "command"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_command"
+helper = "src/mixins/command.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "command", ty = "&str", value = "command" },
+  { name = "ran", ty = "&mut bool", value = "&mut *ran" },
+]
+
+[[native.mixin]]
+id = "commands"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_register_client_commands"
+helper = "src/mixins/commands.rs"
+bindings = [{ name = "commands", ty = "&mut Vec<mod_api::Command>", value = "&mut *commands" }]
+
+# The overlay after the world (a replaceable function of the render library).
+[[native.mixin]]
+id = "world_drawn"
+kind = "HEAD"
+target = "horizon_mod_render::render::world_drawn"
+helper = "src/mixins/world_drawn.rs"
+bindings = [{ name = "world", ty = "&mut WorldDrawn<'_>", value = "&mut *world" }]
+
+[[native.mixin]]
+id = "render_needs"
+kind = "HEAD"
+target = "horizon_mod_render::render::render_needs"
+helper = "src/mixins/render_needs.rs"
+bindings = [{ name = "needs", ty = "&mut RenderNeeds", value = "&mut *needs" }]
+
+# The menu takes the Debug Options screen (F3+F6) while it is open.
+[[native.mixin]]
+id = "menus_screen_draw"
+kind = "HEAD"
+target = "horizon_client::game::debug_options::Game<'_>::draw_debug_options"
+helper = "src/mixins/menus_screen_draw.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+]
+
+[[native.mixin]]
+id = "menus_screen_click"
+kind = "HEAD"
+target = "horizon_client::game::debug_options::Game<'_>::debug_options_click"
+helper = "src/mixins/menus_screen_click.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "menus_screen_release"
+kind = "HEAD"
+target = "horizon_client::game::debug_options::Game<'_>::debug_options_release"
+helper = "src/mixins/menus_screen_release.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "menus_screen_scroll"
+kind = "HEAD"
+target = "horizon_client::game::debug_options::Game<'_>::debug_options_scroll"
+helper = "src/mixins/menus_screen_scroll.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "delta", ty = "f32", value = "delta" },
+]
+
+[[native.mixin]]
+id = "menus_screen_key"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::debug_options::Game<'_>::debug_options_key"
+helper = "src/mixins/menus_screen_key.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "event", ty = "&winit::event::KeyEvent", value = "event" },
+]
+
+[[native.mixin]]
+id = "menus_screen_type"
+kind = "HEAD"
+target = "horizon_client::game::debug_options::Game<'_>::debug_options_type"
+helper = "src/mixins/menus_screen_type.rs"
+bindings = [
+  { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+  { name = "typed", ty = "&str", value = "typed" },
+]
+
+[[native.mixin]]
+id = "menus_screen_close"
+kind = "HEAD"
+target = "horizon_client::game::debug_options::Game<'_>::close_debug_options"
+helper = "src/mixins/menus_screen_close.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "menus_screen_pauses"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::pointer_capture::Game<'_>::pauses_game"
+helper = "src/mixins/menus_screen_pauses.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]

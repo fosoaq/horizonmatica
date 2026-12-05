@@ -1,0 +1,13 @@
+[package]
+name = "horizonmatica-core"
+version = "0.4.4"
+edition = "2024"
+license = "MIT"
+description = "Horizonmatica: .litematic loading, placement transforms, verifier, material list and printer planning"
+
+# The game's own versions (the launcher refuses a lock that moves the game's graph); pinned
+# with `horizon-launcher native-lock` into the mod's Cargo.lock. crc32fast is flate2's, pinned
+# here so the lock takes the game's.
+[dependencies]
+flate2 = "=1.1.10"
+crc32fast = "=1.5.2"
