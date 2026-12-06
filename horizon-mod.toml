@@ -1,10 +1,12 @@
 id = "horizonmatica"
 name = "Horizonmatica"
-version = "0.7.2"
-description = "Litematica for Horizon: load .litematic schematics, see them as ghost blocks, check what is built against them, list the materials and print them block by block. Commands /horizonmatica and /hm; the menu takes the Debug Options screen (F3+F6)."
+version = "0.7.3"
+description = "Litematica for Horizon: load .litematic schematics, see them as ghost blocks, check what is built, list the materials and print them block by block."
 authors = ["fosoaq", "keksi2k"]
 license = "MIT"
 credits = "A copy of keksi2k/horizonmatica 0.3.2 and keksi2k/horizon-menus (MIT)."
+homepage = "https://github.com/fosoaq/horizonmatica-horizon"
+issues = "https://github.com/fosoaq/horizonmatica-horizon/issues"
 api = "0.2"
 side = "client"
 capabilities = ["registries"]
