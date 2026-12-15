@@ -97,3 +97,15 @@ Build 0b14f8a has no page for the mod's buttons in Options → Mods (the old `se
 only on the Debug Options screen (F3+F6). The `/hm` subcommand hints in the chat are gone too: the copy of
 `chat_tree_for` doesn't compile. The commands themselves work. Settings saved by version 0.4.x were kept in
 another format and have to be set again.
+
+## Releasing
+
+Raise `version` in `horizon-mod.toml` and `Cargo.toml`, commit, then tag and push:
+
+```sh
+git tag -a vX.Y.Z -m "What changed, in a line or two"
+git push origin vX.Y.Z
+```
+
+The workflow **Release** runs the tests, packs the `.hmod` (`tools/pack_hmod.py`) and attaches it to a GitHub release;
+the tag's message becomes the release notes. Mors' launcher then offers the new version in Discover within a few hours.
