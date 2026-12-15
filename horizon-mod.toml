@@ -1,6 +1,6 @@
 id = "horizonmatica"
 name = "Horizonmatica"
-version = "0.7.3"
+version = "0.7.4"
 description = "Litematica for Horizon: load .litematic schematics, see them as ghost blocks, check what is built, list the materials and print them block by block."
 authors = ["fosoaq", "keksi2k"]
 license = "MIT"
@@ -15,7 +15,7 @@ capabilities = ["registries"]
 # screen): it builds only on the Mors fork commit Mors itself is pinned to.
 [native]
 game = "26.3"
-horizon = "d68f50665b2760690c0428a0228dfd4407efe094"
+horizon = "05803432d913ecc4ead1e34253d981c9b0663db6"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 # The logic: schematics, placement, verifier, overlay, printer, commands, HUD.
