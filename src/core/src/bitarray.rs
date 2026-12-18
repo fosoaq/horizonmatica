@@ -39,12 +39,7 @@ impl BitArray {
         if longs.len() < need {
             return Err(format!("BlockStates holds {} longs, {need} needed", longs.len()));
         }
-        Ok(Self {
-            longs: longs.iter().map(|&v| v as u64).collect(),
-            bits,
-            mask: (1u64 << bits) - 1,
-            len,
-        })
+        Ok(Self { longs: longs.iter().map(|&v| v as u64).collect(), bits, mask: (1u64 << bits) - 1, len })
     }
 
     /// Like `from_longs`, but keeps the file's array (no copy).
@@ -83,8 +78,7 @@ impl BitArray {
             ((self.longs[start_long] >> offset) & self.mask) as u32
         } else {
             let end_offset = 64 - offset;
-            (((self.longs[start_long] >> offset) | (self.longs[end_long] << end_offset)) & self.mask)
-                as u32
+            (((self.longs[start_long] >> offset) | (self.longs[end_long] << end_offset)) & self.mask) as u32
         }
     }
 

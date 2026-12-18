@@ -8,24 +8,24 @@
 // (`draw`, called from a HEAD hook on `Game::cart_geometry`), in the entity renderer's
 // translucent pass, so it needs no render hook point.
 
-use crate::game::horizonmatica_compat::Compat as _;
 use super::Game;
+use super::horizonmatica_bridge as bridge;
+use super::horizonmatica_menus as menus;
+use crate::game::horizonmatica_compat::Compat as _;
+use ::horizonmatica::core::formats::Format;
+use ::horizonmatica::core::materials::{self, Material};
+use ::horizonmatica::core::printer::{self, PrinterSettings, Recent, Stuck};
+use ::horizonmatica::core::replace::{self, Replacements};
+use ::horizonmatica::core::verify::{self, Status, Tally};
+use ::horizonmatica::core::{BlockState, LayerMode, Mirror, Placement, Rotation, Schematic};
 use horizon_client::extras::Corner;
 use horizon_client::extras_hud::Corners;
 use horizon_client::hud::HudBatch;
 use horizon_client::mesher::Vertex;
-use super::horizonmatica_bridge as bridge;
-use super::horizonmatica_menus as menus;
 use horizon_core::geometry::{Direction, Vec3};
 use horizon_core::position::BlockPos;
 use horizon_world::level::PlaceContext;
 use horizon_world::registry::BlockStateId;
-use ::horizonmatica::core::formats::Format;
-use ::horizonmatica::core::materials::{self, Material};
-use ::horizonmatica::core::replace::{self, Replacements};
-use ::horizonmatica::core::printer::{self, PrinterSettings, Recent, Stuck};
-use ::horizonmatica::core::verify::{self, Status, Tally};
-use ::horizonmatica::core::{BlockState, LayerMode, Mirror, Placement, Rotation, Schematic};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -520,14 +520,28 @@ fn menu() -> &'static menus::Menu {
             })
             .page("printer", "Printer (auto-build)", |p| {
                 p.list("printer", 4);
-                p.number("printer_interval", "One block every", f64::from(d.printer.interval), (1.0, 20.0, 1.0), 0, " ticks");
+                p.number(
+                    "printer_interval",
+                    "One block every",
+                    f64::from(d.printer.interval),
+                    (1.0, 20.0, 1.0),
+                    0,
+                    " ticks",
+                );
                 p.number("printer_reach", "Reach", d.printer.reach, (1.0, 6.0, 0.5), 1, " blocks");
                 p.toggle("air_place", "Air place (no neighbour needed)", d.printer.air_place);
                 p.toggle("printer_inventory", "Take blocks from the inventory", d.printer_inventory);
             })
             .page("easy_place", "Easy place", |p| {
                 p.toggle("easy_place", "Easy place", d.easy_place);
-                p.number("easy_interval", "Easy place every", f64::from(d.easy_interval), (1.0, 10.0, 1.0), 0, " ticks");
+                p.number(
+                    "easy_interval",
+                    "Easy place every",
+                    f64::from(d.easy_interval),
+                    (1.0, 10.0, 1.0),
+                    0,
+                    " ticks",
+                );
                 p.toggle("easy_air", "Easy air place", d.easy_air);
             })
             .page("display", "Display", |p| {
@@ -579,7 +593,9 @@ fn load_settings(game: &Game<'_>, s: &mut State) {
         mode: if m.choice(st, "mode") == "boxes" { Mode::Boxes } else { Mode::Ghost },
         alpha: m.number(st, "alpha") as f32,
         // Read as written: `/hm radius` and `/hm faces` go past the menu's choices.
-        radius: menus::stored(game, ID, "radius").and_then(|v| v.trim().parse::<f64>().ok()).map_or(d.radius, |v| (v as i32).max(16)),
+        radius: menus::stored(game, ID, "radius")
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .map_or(d.radius, |v| (v as i32).max(16)),
         radius_view: m.bool(st, "radius_view"),
         max_faces: menus::stored(game, ID, "max_faces").and_then(|v| parse_faces(&v)).unwrap_or(d.max_faces),
         hide_fluids: m.bool(st, "hide_fluids"),
@@ -621,8 +637,14 @@ fn load_settings(game: &Game<'_>, s: &mut State) {
 }
 
 /// The face limit's choices in the menu (`/hm faces` takes any number).
-const FACE_LIMITS: &[(&str, &str)] =
-    &[("300k", "300k (~50 MB)"), ("1m", "1 M (~180 MB)"), ("2m", "2 M (~350 MB)"), ("5m", "5 M (~880 MB)"), ("10m", "10 M (~1.8 GB)"), ("none", "No limit")];
+const FACE_LIMITS: &[(&str, &str)] = &[
+    ("300k", "300k (~50 MB)"),
+    ("1m", "1 M (~180 MB)"),
+    ("2m", "2 M (~350 MB)"),
+    ("5m", "5 M (~880 MB)"),
+    ("10m", "10 M (~1.8 GB)"),
+    ("none", "No limit"),
+];
 
 /// A face limit as written: `none` (0), a number, or one with k or m (`300k`, `2.5m`).
 fn parse_faces(v: &str) -> Option<usize> {
@@ -715,7 +737,15 @@ fn save_settings(game: &Game<'_>, s: &Settings) {
 fn save_placements(game: &Game<'_>) {
     let (last, world) = with(|s| {
         let last = s.placement().map(|p| {
-            format!("{}|{}|{}|{}|{}|{}", p.file_name, p.origin[0], p.origin[1], p.origin[2], p.rotation.name(), p.mirror.name())
+            format!(
+                "{}|{}|{}|{}|{}|{}",
+                p.file_name,
+                p.origin[0],
+                p.origin[1],
+                p.origin[2],
+                p.rotation.name(),
+                p.mirror.name()
+            )
         });
         let mut world = if s.slots.is_empty() { String::new() } else { format!("v2\n{}", s.selected) };
         for slot in &s.slots {
@@ -759,7 +789,11 @@ fn parse_world(v: &str) -> (usize, Vec<(String, At, (bool, bool))>) {
                 return None;
             }
             let n = |i: usize| parts[i].parse::<i32>().ok();
-            let at = ([n(0)?, n(1)?, n(2)?], Rotation::parse(parts[3]).unwrap_or_default(), Mirror::parse(parts[4]).unwrap_or_default());
+            let at = (
+                [n(0)?, n(1)?, n(2)?],
+                Rotation::parse(parts[3]).unwrap_or_default(),
+                Mirror::parse(parts[4]).unwrap_or_default(),
+            );
             let flags = parts[5].parse::<u8>().unwrap_or(1);
             Some((parts[6].to_string(), at, (flags & 1 != 0, flags & 2 != 0)))
         })
@@ -788,7 +822,11 @@ fn parse_saved(v: &str) -> Option<(String, ([i32; 3], Rotation, Mirror))> {
         return None;
     }
     let n = |i: usize| parts[i].parse::<i32>().ok();
-    let at = ([n(1)?, n(2)?, n(3)?], Rotation::parse(parts[4]).unwrap_or_default(), Mirror::parse(parts[5]).unwrap_or_default());
+    let at = (
+        [n(1)?, n(2)?, n(3)?],
+        Rotation::parse(parts[4]).unwrap_or_default(),
+        Mirror::parse(parts[5]).unwrap_or_default(),
+    );
     Some((parts[0].to_string(), at))
 }
 
@@ -812,7 +850,8 @@ fn restore_step(game: &mut Game<'_>) {
     }
     let flags = entries.iter().map(|e| e.2).collect();
     let files = entries.into_iter().map(|(file, at, _)| (file, at)).collect();
-    let lines = start_load(game, files, Then::Restore { flags, selected }).unwrap_or_else(|e| vec![format!("Couldn't restore: {e}")]);
+    let lines = start_load(game, files, Then::Restore { flags, selected })
+        .unwrap_or_else(|e| vec![format!("Couldn't restore: {e}")]);
     for l in lines {
         say(game, &l);
     }
@@ -852,13 +891,15 @@ pub(super) fn settings_click(game: &mut Game<'_>, button: usize) {
 /// The rows the menu's lists show now: `(label, action)`, no action for a plain line.
 fn menu_list(list: &str) -> Vec<(String, String)> {
     let row = |label: String, action: &str| (label, action.to_string());
-    let printer = |on: bool| row(format!("Printer: {} (click to switch)", if on { "ON" } else { "OFF" }), "printer_toggle");
+    let printer =
+        |on: bool| row(format!("Printer: {} (click to switch)", if on { "ON" } else { "OFF" }), "printer_toggle");
     match list {
         "status" => with(|s| {
             let Some(p) = s.placement() else {
                 return vec![row("No schematic loaded: Load schematic below".into(), "")];
             };
-            let mut rows = vec![row(format!("Selected: {} ({} of {})", display_name(p), s.selected + 1, s.slots.len()), "")];
+            let mut rows =
+                vec![row(format!("Selected: {} ({} of {})", display_name(p), s.selected + 1, s.slots.len()), "")];
             if let Some(t) = s.tally() {
                 rows.push(row(format!("{:.1}% done, {} missing", t.percent(), t.missing), ""));
             }
@@ -877,7 +918,10 @@ fn menu_list(list: &str) -> Vec<(String, String)> {
             let Some(p) = s.placement() else { return vec![row("No schematic loaded".into(), "")] };
             let shown = s.sel().is_some_and(|x| x.shown);
             vec![
-                row(format!("{} of {}: {} (click: next)", s.selected + 1, s.slots.len(), display_name(p)), "select_next"),
+                row(
+                    format!("{} of {}: {} (click: next)", s.selected + 1, s.slots.len(), display_name(p)),
+                    "select_next",
+                ),
                 row(format!("Shown: {} (click to switch)", if shown { "yes" } else { "no" }), "show_toggle"),
                 row(format!("Origin {} {} {}", p.origin[0], p.origin[1], p.origin[2]), ""),
                 row(format!("Rotation: {} (click: clockwise)", p.rotation.name()), "rotate_cw"),
@@ -1070,10 +1114,7 @@ fn paste_lines(s: &State) -> Option<Vec<(String, u32)>> {
         1 => format!("attached blocks, y {}", j.y),
         _ => "block data".into(),
     };
-    Some(vec![(
-        format!("Pasting {} · {what} · {} blocks · {} commands", j.name, j.blocks, j.sent),
-        0xFF55FF,
-    )])
+    Some(vec![(format!("Pasting {} · {what} · {} blocks · {} commands", j.name, j.blocks, j.sent), 0xFF55FF)])
 }
 
 fn cancel_paste(game: &mut Game<'_>) -> Result<String, String> {
@@ -1322,9 +1363,14 @@ fn replace_undo(game: &Game<'_>, all: bool) -> Result<String, String> {
     with(|s| {
         let slot = replace_slot(s)?;
         let Some((from, to)) = slot.replaced.rules().last().cloned() else { return Err("nothing was replaced".into()) };
-        let palettes = if all { slot.replaced.reset() } else { slot.replaced.undo(&GameBlocks(game)).unwrap_or_default() };
+        let palettes =
+            if all { slot.replaced.reset() } else { slot.replaced.undo(&GameBlocks(game)).unwrap_or_default() };
         set_palettes(game, s, palettes);
-        Ok(if all { "All replacements taken back".into() } else { format!("Taken back: {} -> {}", pretty_item(&from), pretty_item(&to)) })
+        Ok(if all {
+            "All replacements taken back".into()
+        } else {
+            format!("Taken back: {} -> {}", pretty_item(&from), pretty_item(&to))
+        })
     })
 }
 
@@ -1348,7 +1394,9 @@ fn replace_save(game: &Game<'_>, name: &str, overwrite: bool) -> Result<String, 
         return Err(format!("{file} exists: /hm replace save {name} overwrite replaces it"));
     }
     let (id, replaced, mut schematic, entities) = with(|s| {
-        if let Some(busy) = s.save.as_ref().map(|j| j.file.clone()).or_else(|| s.save_write.as_ref().map(|w| w.file.clone())) {
+        if let Some(busy) =
+            s.save.as_ref().map(|j| j.file.clone()).or_else(|| s.save_write.as_ref().map(|w| w.file.clone()))
+        {
             return Err(format!("{busy} is still being saved"));
         }
         let slot = replace_slot(s)?;
@@ -1453,9 +1501,7 @@ fn item_for(game: &Game<'_>, s: &mut State, w: &BlockState) -> Option<String> {
 
 fn loaded(game: &Game<'_>, w: [i32; 3]) -> bool {
     let shape = &game.world.shape;
-    w[1] >= shape.min_y
-        && w[1] < shape.min_y + shape.height
-        && game.world.chunks.get(&(w[0] >> 4, w[2] >> 4)).is_some()
+    w[1] >= shape.min_y && w[1] < shape.min_y + shape.height && game.world.chunks.get(&(w[0] >> 4, w[2] >> 4)).is_some()
 }
 
 fn resolve_ref(game: &Game<'_>, s: &mut State, at: Ref) -> Option<Resolved> {
@@ -1584,8 +1630,8 @@ fn display_name(p: &Placement) -> String {
 /// Brings an older file's states up to this game version with Horizon's data fixer (1.12 names
 /// to flattened ones, `grass` to `short_grass`, ...). Returns how many palette entries changed.
 fn upgrade_states(schematic: &mut Schematic) -> usize {
-    use horizon_world::datafix::{self, schema::Ty};
     use horizon_core::nbt::Tag as N;
+    use horizon_world::datafix::{self, schema::Ty};
     let from = schematic.data_version as i32;
     let to = horizon_world::DATA_VERSION;
     if from <= 0 || from >= to {
@@ -1671,9 +1717,9 @@ fn from_world_nbt(t: &horizon_core::nbt::Tag) -> Option<::horizonmatica::core::n
         N::ByteArray(v) => T::ByteArray(v.iter().map(|&b| b as i8).collect()),
         N::String(s) => T::String(s.to_string_lossy()),
         N::List(items) => T::List(items.iter().map(from_world_nbt).collect::<Option<_>>()?),
-        N::Compound(map) => {
-            T::Compound(map.iter().map(|(k, v)| Some((k.to_string_lossy(), from_world_nbt(v)?))).collect::<Option<_>>()?)
-        }
+        N::Compound(map) => T::Compound(
+            map.iter().map(|(k, v)| Some((k.to_string_lossy(), from_world_nbt(v)?))).collect::<Option<_>>()?,
+        ),
         N::IntArray(v) => T::IntArray(v.clone()),
         N::LongArray(v) => T::LongArray(v.clone()),
     })
@@ -1839,7 +1885,10 @@ fn finish_load(game: &mut Game<'_>, job: LoadJob, read: Vec<Result<ReadFile, Str
             // Still loaded there: read again from its file (after it was changed), else added.
             let (slot, msg) = place(game, read, at)?;
             let replaced = with(|s| {
-                let same = s.slots.iter().position(|x| x.placement.file_name == slot.placement.file_name && x.placement.origin == at.0);
+                let same = s
+                    .slots
+                    .iter()
+                    .position(|x| x.placement.file_name == slot.placement.file_name && x.placement.origin == at.0);
                 match same {
                     Some(i) => {
                         let (shown, locked) = (s.slots[i].shown, s.slots[i].locked);
@@ -1952,7 +2001,10 @@ pub(super) fn commands(commands: &mut Vec<&'static str>) {
 /// The tree the chat colours and completes with: as the game builds it, with this mod's commands
 /// spelled out, so the chat offers each word as it is typed. Every word still leads to `command`,
 /// which reads the line itself.
-pub(super) fn chat_tree(game: &mut Game<'_>, base: Option<&horizon_client::command::Dispatcher>) -> horizon_client::command::Dispatcher {
+pub(super) fn chat_tree(
+    game: &mut Game<'_>,
+    base: Option<&horizon_client::command::Dispatcher>,
+) -> horizon_client::command::Dispatcher {
     let names: Vec<&'static str> = vec!["horizonmatica", "hm"];
     let base = base.unwrap_or_else(|| horizon_client::command::vanilla::game_dispatcher());
     let mut tree = super::chat::with_native_commands(base, &names);
@@ -2066,9 +2118,14 @@ fn child(tree: &horizon_client::command::Dispatcher, node: usize, name: &str) ->
 }
 
 /// Offers the schematic files after `load`, and the placements after `select` and `unload`.
-fn set_completions(tree: &mut horizon_client::command::Dispatcher, files: &'static [&'static str], slots: &'static [&'static str]) {
+fn set_completions(
+    tree: &mut horizon_client::command::Dispatcher,
+    files: &'static [&'static str],
+    slots: &'static [&'static str],
+) {
     use horizon_client::command::Suggests;
-    let targets: [(&str, &str, &'static [&'static str]); 3] = [("load", "file", files), ("select", "placement", slots), ("unload", "placement", slots)];
+    let targets: [(&str, &str, &'static [&'static str]); 3] =
+        [("load", "file", files), ("select", "placement", slots), ("unload", "placement", slots)];
     for name in ["horizonmatica", "hm"] {
         let Some(root) = tree.find(name) else { continue };
         for (sub, arg, list) in targets {
@@ -2176,15 +2233,23 @@ fn selected_mut(s: &mut State) -> Result<&mut Placement, String> {
 /// A placement by its number in `/hm placements` (from 1), else by (the start of) its name.
 fn find_slot(s: &State, query: &str) -> Result<usize, String> {
     if let Ok(n) = query.parse::<usize>() {
-        return (1..=s.slots.len()).contains(&n).then(|| n - 1).ok_or_else(|| format!("no placement {n} (there are {})", s.slots.len()));
+        return (1..=s.slots.len())
+            .contains(&n)
+            .then(|| n - 1)
+            .ok_or_else(|| format!("no placement {n} (there are {})", s.slots.len()));
     }
     let q = query.to_lowercase();
-    let names: Vec<(usize, String, String)> =
-        s.slots.iter().enumerate().map(|(i, x)| (i, display_name(&x.placement).to_lowercase(), x.placement.file_name.to_lowercase())).collect();
+    let names: Vec<(usize, String, String)> = s
+        .slots
+        .iter()
+        .enumerate()
+        .map(|(i, x)| (i, display_name(&x.placement).to_lowercase(), x.placement.file_name.to_lowercase()))
+        .collect();
     if let Some((i, ..)) = names.iter().find(|(_, n, f)| *n == q || *f == q) {
         return Ok(*i);
     }
-    let hits: Vec<usize> = names.iter().filter(|(_, n, f)| n.starts_with(&q) || f.starts_with(&q)).map(|(i, ..)| *i).collect();
+    let hits: Vec<usize> =
+        names.iter().filter(|(_, n, f)| n.starts_with(&q) || f.starts_with(&q)).map(|(i, ..)| *i).collect();
     match hits.as_slice() {
         [one] => Ok(*one),
         [] => Err(format!("no placement \"{query}\" (/hm placements)")),
@@ -2240,7 +2305,10 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
             let dir = schematics_dir()?;
             let names = ::horizonmatica::core::list_schematics(&dir);
             if names.is_empty() {
-                return Ok(vec![format!("No schematic files (.litematic, .schem, .schematic, .nbt) in {}", dir.display())]);
+                return Ok(vec![format!(
+                    "No schematic files (.litematic, .schem, .schematic, .nbt) in {}",
+                    dir.display()
+                )]);
             }
             Ok(vec![format!("{} schematics: {}", names.len(), names.join(", "))])
         }
@@ -2279,7 +2347,11 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     }
                     Ok::<_, String>((display_name(&slot.placement), s.slots.len()))
                 })?;
-                if left == 0 { format!("Unloaded {name}.") } else { format!("Unloaded {name}; {left} left (/hm placements).") }
+                if left == 0 {
+                    format!("Unloaded {name}.")
+                } else {
+                    format!("Unloaded {name}; {left} left (/hm placements).")
+                }
             };
             if with(|s| s.slots.is_empty()) {
                 bridge::clear();
@@ -2370,7 +2442,8 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                 return Ok(vec!["Area selection cleared.".into()]);
             }
             let (area, size) = with(|s| (s.area, s.area_size()));
-            let corner = |c: Option<[i32; 3]>| c.map_or("not set".to_string(), |c| format!("{} {} {}", c[0], c[1], c[2]));
+            let corner =
+                |c: Option<[i32; 3]>| c.map_or("not set".to_string(), |c| format!("{} {} {}", c[0], c[1], c[2]));
             let mut line = format!("Area: corner 1 {}, corner 2 {}", corner(area[0]), corner(area[1]));
             if let Some(d) = size {
                 line += &format!(" · {} x {} x {} = {} blocks", d[0], d[1], d[2], volume_text(d));
@@ -2405,7 +2478,10 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     }
                 }
                 Ok(if st.tool {
-                    format!("Selection tool ON: {} in hand · left click corner 1, right click corner 2", short(&st.tool_item))
+                    format!(
+                        "Selection tool ON: {} in hand · left click corner 1, right click corner 2",
+                        short(&st.tool_item)
+                    )
                 } else {
                     "Selection tool OFF (/hm pos1 and /hm pos2 still set the corners)".into()
                 })
@@ -2430,7 +2506,10 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                 menus::store(game, ID, "paste_speed", &n.to_string());
                 Ok(vec![format!("Paste speed: {n} commands a tick")])
             }
-            _ => Err("usage: /horizonmatica paste [replace] | paste cancel | paste status | paste speed <commands a tick>".into()),
+            _ => Err(
+                "usage: /horizonmatica paste [replace] | paste cancel | paste status | paste speed <commands a tick>"
+                    .into(),
+            ),
         },
         "save" => {
             match rest {
@@ -2458,7 +2537,10 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                 Ok(vec![replace_save(game, &name, overwrite)?])
             }
             [from, to] => Ok(vec![replace_block(game, from, to)?]),
-            _ => Err("usage: /horizonmatica replace <block> <block> | replace undo | reset | save <name> [overwrite]".into()),
+            _ => {
+                Err("usage: /horizonmatica replace <block> <block> | replace undo | reset | save <name> [overwrite]"
+                    .into())
+            }
         },
         "info" | "verify" => with(|s| {
             need_placement(s)?;
@@ -2571,7 +2653,8 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                         match rest.first().copied() {
                             Some("view") => st.radius_view = true,
                             Some(v) => {
-                                st.radius = v.parse::<i32>().map_err(|_| format!("radius in blocks or view, not {v}"))?.max(16);
+                                st.radius =
+                                    v.parse::<i32>().map_err(|_| format!("radius in blocks or view, not {v}"))?.max(16);
                                 st.radius_view = false;
                             }
                             None => {}
@@ -2584,9 +2667,14 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     }
                     "faces" => {
                         if let Some(v) = rest.first() {
-                            st.max_faces = parse_faces(v).ok_or_else(|| format!("a number of faces (300k, 2m...) or none, not {v}"))?;
+                            st.max_faces = parse_faces(v)
+                                .ok_or_else(|| format!("a number of faces (300k, 2m...) or none, not {v}"))?;
                         }
-                        let mem = if st.max_faces == 0 { String::new() } else { format!(" (up to ~{} of video memory)", mib(st.max_faces * FACE_BYTES)) };
+                        let mem = if st.max_faces == 0 {
+                            String::new()
+                        } else {
+                            format!(" (up to ~{} of video memory)", mib(st.max_faces * FACE_BYTES))
+                        };
                         format!("Face limit: {}{mem}", faces_text(st.max_faces))
                     }
                     "fluids" => {
@@ -2605,7 +2693,13 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                         st.mode = match rest.first().copied() {
                             Some("ghost" | "ghosts") => Mode::Ghost,
                             Some("box" | "boxes") => Mode::Boxes,
-                            None => if st.mode == Mode::Ghost { Mode::Boxes } else { Mode::Ghost },
+                            None => {
+                                if st.mode == Mode::Ghost {
+                                    Mode::Boxes
+                                } else {
+                                    Mode::Ghost
+                                }
+                            }
                             Some(v) => return Err(format!("mode ghost or boxes, not {v}")),
                         };
                         format!("Mode: {}", if st.mode == Mode::Ghost { "ghost blocks" } else { "boxes" })
@@ -2627,7 +2721,9 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                         s.settings.highlight_wrong = false;
                         s.highlight_item = None;
                     }
-                    Some("missing") => s.settings.highlight_missing = on_off(rest.get(1), s.settings.highlight_missing)?,
+                    Some("missing") => {
+                        s.settings.highlight_missing = on_off(rest.get(1), s.settings.highlight_missing)?
+                    }
                     Some("wrong") => s.settings.highlight_wrong = on_off(rest.get(1), s.settings.highlight_wrong)?,
                     Some("item") => match rest[1..].join("_").to_lowercase().as_str() {
                         "" | "all" | "none" => s.highlight_item = None,
@@ -2669,7 +2765,8 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                         format!("Printer: one block every {} ticks", st.printer.interval)
                     }
                     Some("reach") => {
-                        let r: f64 = rest.get(1).ok_or("missing reach")?.parse().map_err(|_| "reach must be a number")?;
+                        let r: f64 =
+                            rest.get(1).ok_or("missing reach")?.parse().map_err(|_| "reach must be a number")?;
                         st.printer.reach = r.clamp(1.0, 6.0);
                         format!("Printer reach: {:.1}", st.printer.reach)
                     }
@@ -2720,7 +2817,11 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                         st.easy_place = on_off(v.as_ref(), st.easy_place)?;
                         format!(
                             "Easy place {}",
-                            if st.easy_place { "ON — hold right click to place what the schematic wants" } else { "OFF" }
+                            if st.easy_place {
+                                "ON — hold right click to place what the schematic wants"
+                            } else {
+                                "OFF"
+                            }
                         )
                     }
                 };
@@ -2812,35 +2913,153 @@ fn reset_binds(game: &Game<'_>) {
 fn capture_key(game: &Game<'_>, ui: &mut menus::Ui<'_>) {
     use winit::keyboard::KeyCode;
     const BINDABLE: &[KeyCode] = &[
-    KeyCode::KeyA, KeyCode::KeyB, KeyCode::KeyC, KeyCode::KeyD, KeyCode::KeyE, KeyCode::KeyF, KeyCode::KeyG,
-    KeyCode::KeyH, KeyCode::KeyI, KeyCode::KeyJ, KeyCode::KeyK, KeyCode::KeyL, KeyCode::KeyM, KeyCode::KeyN,
-    KeyCode::KeyO, KeyCode::KeyP, KeyCode::KeyQ, KeyCode::KeyR, KeyCode::KeyS, KeyCode::KeyT, KeyCode::KeyU,
-    KeyCode::KeyV, KeyCode::KeyW, KeyCode::KeyX, KeyCode::KeyY, KeyCode::KeyZ, KeyCode::Digit1,
-    KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7,
-    KeyCode::Digit8, KeyCode::Digit9, KeyCode::Digit0, KeyCode::Enter, KeyCode::Escape, KeyCode::Backspace,
-    KeyCode::Tab, KeyCode::Space, KeyCode::Minus, KeyCode::Equal, KeyCode::BracketLeft, KeyCode::BracketRight,
-    KeyCode::Backslash, KeyCode::Semicolon, KeyCode::Quote, KeyCode::Backquote, KeyCode::Comma,
-    KeyCode::Period, KeyCode::Slash, KeyCode::CapsLock, KeyCode::IntlBackslash, KeyCode::IntlRo,
-    KeyCode::IntlYen, KeyCode::Lang1, KeyCode::Lang2, KeyCode::Lang3, KeyCode::Lang4, KeyCode::Lang5,
-    KeyCode::Help, KeyCode::Select, KeyCode::Again, KeyCode::Undo, KeyCode::Cut, KeyCode::Copy,
-    KeyCode::Paste, KeyCode::Find, KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4, KeyCode::F5,
-    KeyCode::F6, KeyCode::F7, KeyCode::F8, KeyCode::F9, KeyCode::F10, KeyCode::F11, KeyCode::F12,
-    KeyCode::F13, KeyCode::F14, KeyCode::F15, KeyCode::F16, KeyCode::F17, KeyCode::F18, KeyCode::F19,
-    KeyCode::F20, KeyCode::F21, KeyCode::F22, KeyCode::F23, KeyCode::F24, KeyCode::PrintScreen,
-    KeyCode::ScrollLock, KeyCode::Pause, KeyCode::Insert, KeyCode::Home, KeyCode::PageUp, KeyCode::Delete,
-    KeyCode::End, KeyCode::PageDown, KeyCode::ArrowRight, KeyCode::ArrowLeft, KeyCode::ArrowDown,
-    KeyCode::ArrowUp, KeyCode::NumLock, KeyCode::NumpadDivide, KeyCode::NumpadMultiply,
-    KeyCode::NumpadSubtract, KeyCode::NumpadAdd, KeyCode::NumpadEnter, KeyCode::Numpad1, KeyCode::Numpad2,
-    KeyCode::Numpad3, KeyCode::Numpad4, KeyCode::Numpad5, KeyCode::Numpad6, KeyCode::Numpad7,
-    KeyCode::Numpad8, KeyCode::Numpad9, KeyCode::Numpad0, KeyCode::NumpadDecimal, KeyCode::NumpadEqual,
-    KeyCode::NumpadComma, KeyCode::NumpadBackspace, KeyCode::NumpadHash, KeyCode::NumpadMemoryAdd,
-    KeyCode::NumpadClear, KeyCode::NumpadClearEntry, KeyCode::ContextMenu, KeyCode::ControlLeft,
-    KeyCode::ShiftLeft, KeyCode::AltLeft, KeyCode::SuperLeft, KeyCode::ControlRight, KeyCode::ShiftRight,
-    KeyCode::AltRight, KeyCode::SuperRight,
+        KeyCode::KeyA,
+        KeyCode::KeyB,
+        KeyCode::KeyC,
+        KeyCode::KeyD,
+        KeyCode::KeyE,
+        KeyCode::KeyF,
+        KeyCode::KeyG,
+        KeyCode::KeyH,
+        KeyCode::KeyI,
+        KeyCode::KeyJ,
+        KeyCode::KeyK,
+        KeyCode::KeyL,
+        KeyCode::KeyM,
+        KeyCode::KeyN,
+        KeyCode::KeyO,
+        KeyCode::KeyP,
+        KeyCode::KeyQ,
+        KeyCode::KeyR,
+        KeyCode::KeyS,
+        KeyCode::KeyT,
+        KeyCode::KeyU,
+        KeyCode::KeyV,
+        KeyCode::KeyW,
+        KeyCode::KeyX,
+        KeyCode::KeyY,
+        KeyCode::KeyZ,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+        KeyCode::Digit0,
+        KeyCode::Enter,
+        KeyCode::Escape,
+        KeyCode::Backspace,
+        KeyCode::Tab,
+        KeyCode::Space,
+        KeyCode::Minus,
+        KeyCode::Equal,
+        KeyCode::BracketLeft,
+        KeyCode::BracketRight,
+        KeyCode::Backslash,
+        KeyCode::Semicolon,
+        KeyCode::Quote,
+        KeyCode::Backquote,
+        KeyCode::Comma,
+        KeyCode::Period,
+        KeyCode::Slash,
+        KeyCode::CapsLock,
+        KeyCode::IntlBackslash,
+        KeyCode::IntlRo,
+        KeyCode::IntlYen,
+        KeyCode::Lang1,
+        KeyCode::Lang2,
+        KeyCode::Lang3,
+        KeyCode::Lang4,
+        KeyCode::Lang5,
+        KeyCode::Help,
+        KeyCode::Select,
+        KeyCode::Again,
+        KeyCode::Undo,
+        KeyCode::Cut,
+        KeyCode::Copy,
+        KeyCode::Paste,
+        KeyCode::Find,
+        KeyCode::F1,
+        KeyCode::F2,
+        KeyCode::F3,
+        KeyCode::F4,
+        KeyCode::F5,
+        KeyCode::F6,
+        KeyCode::F7,
+        KeyCode::F8,
+        KeyCode::F9,
+        KeyCode::F10,
+        KeyCode::F11,
+        KeyCode::F12,
+        KeyCode::F13,
+        KeyCode::F14,
+        KeyCode::F15,
+        KeyCode::F16,
+        KeyCode::F17,
+        KeyCode::F18,
+        KeyCode::F19,
+        KeyCode::F20,
+        KeyCode::F21,
+        KeyCode::F22,
+        KeyCode::F23,
+        KeyCode::F24,
+        KeyCode::PrintScreen,
+        KeyCode::ScrollLock,
+        KeyCode::Pause,
+        KeyCode::Insert,
+        KeyCode::Home,
+        KeyCode::PageUp,
+        KeyCode::Delete,
+        KeyCode::End,
+        KeyCode::PageDown,
+        KeyCode::ArrowRight,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowUp,
+        KeyCode::NumLock,
+        KeyCode::NumpadDivide,
+        KeyCode::NumpadMultiply,
+        KeyCode::NumpadSubtract,
+        KeyCode::NumpadAdd,
+        KeyCode::NumpadEnter,
+        KeyCode::Numpad1,
+        KeyCode::Numpad2,
+        KeyCode::Numpad3,
+        KeyCode::Numpad4,
+        KeyCode::Numpad5,
+        KeyCode::Numpad6,
+        KeyCode::Numpad7,
+        KeyCode::Numpad8,
+        KeyCode::Numpad9,
+        KeyCode::Numpad0,
+        KeyCode::NumpadDecimal,
+        KeyCode::NumpadEqual,
+        KeyCode::NumpadComma,
+        KeyCode::NumpadBackspace,
+        KeyCode::NumpadHash,
+        KeyCode::NumpadMemoryAdd,
+        KeyCode::NumpadClear,
+        KeyCode::NumpadClearEntry,
+        KeyCode::ContextMenu,
+        KeyCode::ControlLeft,
+        KeyCode::ShiftLeft,
+        KeyCode::AltLeft,
+        KeyCode::SuperLeft,
+        KeyCode::ControlRight,
+        KeyCode::ShiftRight,
+        KeyCode::AltRight,
+        KeyCode::SuperRight,
     ];
     let Some(id) = with(|s| s.capture.clone()) else { return };
     let Some(code) = BINDABLE.iter().copied().find(|&code| ui.key(code)) else { return };
-    let name = if matches!(code, KeyCode::Backspace | KeyCode::Delete) { Some("") } else { horizon_client::keybinds::key_name(code) };
+    let name = if matches!(code, KeyCode::Backspace | KeyCode::Delete) {
+        Some("")
+    } else {
+        horizon_client::keybinds::key_name(code)
+    };
     let Some(name) = name else { return };
     set_bind(game, &id, name);
     let label = BINDS.iter().find(|(i, ..)| *i == id).map_or("", |(_, l, _)| *l);
@@ -3205,7 +3424,10 @@ fn world_section(game: &Game<'_>, k: [i32; 3]) -> Option<Arc<horizon_client::chu
     chunk.sections.get(i).cloned()
 }
 
-fn same_section(a: &Option<Arc<horizon_client::chunk::Section>>, b: &Option<Arc<horizon_client::chunk::Section>>) -> bool {
+fn same_section(
+    a: &Option<Arc<horizon_client::chunk::Section>>,
+    b: &Option<Arc<horizon_client::chunk::Section>>,
+) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
         (None, None) => true,
@@ -3228,7 +3450,17 @@ fn rebuild_mesh(game: &Game<'_>) {
     }
     let Some((key, anchor, boxes, radius, limit)) = with(|s| {
         let st = &s.settings;
-        let key = (s.rev, s.layer, st.mode, st.show_extra, st.show_wrong, st.strict, st.power, st.alpha.to_bits(), st.hide_fluids);
+        let key = (
+            s.rev,
+            s.layer,
+            st.mode,
+            st.show_extra,
+            st.show_wrong,
+            st.strict,
+            st.power,
+            st.alpha.to_bits(),
+            st.hide_fluids,
+        );
         let boxes: Vec<_> = s.slots.iter().filter(|x| x.shown).map(|x| x.placement.bounds()).collect();
         // Positions are relative to the placements' corner, else (only an area) the area's.
         let anchor = s
@@ -3278,8 +3510,11 @@ fn rebuild_mesh(game: &Game<'_>) {
         }
     }
     // Out of range: dropped (known only when the whole radius was gone through).
-    let gone: Vec<[i32; 3]> =
-        if full { with(|s| s.mesh.built.keys().filter(|k| !wanted.contains(*k)).copied().collect()) } else { Vec::new() };
+    let gone: Vec<[i32; 3]> = if full {
+        with(|s| s.mesh.built.keys().filter(|k| !wanted.contains(*k)).copied().collect())
+    } else {
+        Vec::new()
+    };
     for k in gone {
         with(|s| {
             if let Some((_, n)) = s.mesh.built.remove(&k) {
@@ -3333,7 +3568,10 @@ fn rebuild_mesh(game: &Game<'_>) {
             }
         };
         if with(|s| s.mesh.quads >= limit && !s.mesh.built.contains_key(&k)) {
-            with(|s| s.printer_note = format!("overlay full ({}): raise the face limit or lower the render radius", faces_text(limit)));
+            with(|s| {
+                s.printer_note =
+                    format!("overlay full ({}): raise the face limit or lower the render radius", faces_text(limit))
+            });
             full_note = true;
             if full {
                 queue.push_back(k);
@@ -3447,7 +3685,13 @@ fn marks_step(game: &Game<'_>) {
         let fits = with(|s| {
             let old = s.mesh.marks.get(&k).map_or(0, |(_, n)| *n);
             while s.mesh.marks_count - old + n > MAX_MARKS {
-                let far = s.mesh.marks.iter().filter(|(q, (_, m))| **q != k && *m > 0).map(|(q, _)| *q).max_by_key(|&q| dist(q));
+                let far = s
+                    .mesh
+                    .marks
+                    .iter()
+                    .filter(|(q, (_, m))| **q != k && *m > 0)
+                    .map(|(q, _)| *q)
+                    .max_by_key(|&q| dist(q));
                 let Some(far) = far.filter(|&q| dist(q) > dist(k)) else {
                     s.mesh.marks_full = true;
                     return false;
@@ -3520,8 +3764,14 @@ fn build_marks(game: &Game<'_>, k: [i32; 3]) -> (Vec<Vertex>, usize) {
                     push_box(&mut quads, white, lo, lo.map(|v| v + 1.02), argb);
                     // Outward normals in `push_box`'s order: only the near faces are drawn, so a
                     // block's far side doesn't darken it.
-                    const OUT: [[i8; 4]; 6] =
-                        [[0, 127, 0, 127], [0, -127, 0, 127], [0, 0, -127, 127], [0, 0, 127, 127], [-127, 0, 0, 127], [127, 0, 0, 127]];
+                    const OUT: [[i8; 4]; 6] = [
+                        [0, 127, 0, 127],
+                        [0, -127, 0, 127],
+                        [0, 0, -127, 127],
+                        [0, 0, 127, 127],
+                        [-127, 0, 0, 127],
+                        [127, 0, 0, 127],
+                    ];
                     for (face, q) in quads[start..].chunks_exact_mut(4).enumerate() {
                         for v in q {
                             v.normal = OUT[face];
@@ -3679,7 +3929,9 @@ fn build_section(game: &Game<'_>, k: [i32; 3]) -> Vec<Vertex> {
                         continue;
                     }
                     let rel = [0, 1, 2].map(|i| (w[i] - anchor[i]) as f32);
-                    let inflated = |e: f32| ([rel[0] - e, rel[1] - e, rel[2] - e], [rel[0] + 1.0 + e, rel[1] + 1.0 + e, rel[2] + 1.0 + e]);
+                    let inflated = |e: f32| {
+                        ([rel[0] - e, rel[1] - e, rel[2] - e], [rel[0] + 1.0 + e, rel[1] + 1.0 + e, rel[2] + 1.0 + e])
+                    };
                     let mut cube = false;
                     match status {
                         Status::Correct => {}
@@ -3741,7 +3993,11 @@ fn build_section(game: &Game<'_>, k: [i32; 3]) -> Vec<Vertex> {
         };
         let mut kept = Vec::with_capacity(quads.len());
         for (q, &(w, own)) in quads.chunks_exact(4).zip(&blocks) {
-            let block = glam::Vec3::new((w[0] - anchor[0]) as f32 + 0.5, (w[1] - anchor[1]) as f32 + 0.5, (w[2] - anchor[2]) as f32 + 0.5);
+            let block = glam::Vec3::new(
+                (w[0] - anchor[0]) as f32 + 0.5,
+                (w[1] - anchor[1]) as f32 + 0.5,
+                (w[2] - anchor[2]) as f32 + 0.5,
+            );
             let p = [0, 1, 2, 3].map(|i| glam::Vec3::from_array(q[i].pos));
             let centre = (p[0] + p[1] + p[2] + p[3]) * 0.25;
             let out = centre - block;
@@ -3799,19 +4055,64 @@ fn build_section(game: &Game<'_>, k: [i32; 3]) -> Vec<Vertex> {
 /// Blocks whose use would open a screen or change them, which the printer must not click.
 fn interactive(name: &str) -> bool {
     const EXACT: &[&str] = &[
-        "minecraft:crafting_table", "minecraft:crafter", "minecraft:lever", "minecraft:repeater", "minecraft:comparator",
-        "minecraft:note_block", "minecraft:daylight_detector", "minecraft:anvil", "minecraft:chipped_anvil",
-        "minecraft:damaged_anvil", "minecraft:enchanting_table", "minecraft:grindstone", "minecraft:loom",
-        "minecraft:cartography_table", "minecraft:smithing_table", "minecraft:stonecutter", "minecraft:cake",
-        "minecraft:bell", "minecraft:respawn_anchor", "minecraft:composter", "minecraft:cauldron",
-        "minecraft:water_cauldron", "minecraft:lava_cauldron", "minecraft:jukebox", "minecraft:lectern",
-        "minecraft:redstone_wire", "minecraft:dragon_egg", "minecraft:beacon", "minecraft:flower_pot",
-        "minecraft:chiseled_bookshelf", "minecraft:decorated_pot", "minecraft:vault", "minecraft:trial_spawner",
+        "minecraft:crafting_table",
+        "minecraft:crafter",
+        "minecraft:lever",
+        "minecraft:repeater",
+        "minecraft:comparator",
+        "minecraft:note_block",
+        "minecraft:daylight_detector",
+        "minecraft:anvil",
+        "minecraft:chipped_anvil",
+        "minecraft:damaged_anvil",
+        "minecraft:enchanting_table",
+        "minecraft:grindstone",
+        "minecraft:loom",
+        "minecraft:cartography_table",
+        "minecraft:smithing_table",
+        "minecraft:stonecutter",
+        "minecraft:cake",
+        "minecraft:bell",
+        "minecraft:respawn_anchor",
+        "minecraft:composter",
+        "minecraft:cauldron",
+        "minecraft:water_cauldron",
+        "minecraft:lava_cauldron",
+        "minecraft:jukebox",
+        "minecraft:lectern",
+        "minecraft:redstone_wire",
+        "minecraft:dragon_egg",
+        "minecraft:beacon",
+        "minecraft:flower_pot",
+        "minecraft:chiseled_bookshelf",
+        "minecraft:decorated_pot",
+        "minecraft:vault",
+        "minecraft:trial_spawner",
     ];
     EXACT.contains(&name)
-        || ["_door", "_trapdoor", "_fence_gate", "_button", "_bed", "_sign", "_hanging_sign", "_shulker_box", "chest", "barrel", "furnace", "smoker", "hopper", "dispenser", "dropper", "potted_", "candle", "brewing_stand", "_cake"]
-            .iter()
-            .any(|p| name.contains(p))
+        || [
+            "_door",
+            "_trapdoor",
+            "_fence_gate",
+            "_button",
+            "_bed",
+            "_sign",
+            "_hanging_sign",
+            "_shulker_box",
+            "chest",
+            "barrel",
+            "furnace",
+            "smoker",
+            "hopper",
+            "dispenser",
+            "dropper",
+            "potted_",
+            "candle",
+            "brewing_stand",
+            "_cake",
+        ]
+        .iter()
+        .any(|p| name.contains(p))
 }
 
 fn face_dir(f: [i32; 3]) -> Direction {
@@ -3853,7 +4154,8 @@ fn printer_step(game: &mut Game<'_>) {
         let (yaw, pitch) = (game.yaw, game.pitch);
         send_look(game, yaw, pitch);
     }
-    let (on, settings) = with(|s| (s.settings.printer_on && s.slots.iter().any(|x| x.shown) && !s.moving, s.settings.printer));
+    let (on, settings) =
+        with(|s| (s.settings.printer_on && s.slots.iter().any(|x| x.shown) && !s.moving, s.settings.printer));
     if !on || !game.native_playing() || now < with(|s| s.next_print) {
         return;
     }
@@ -3874,7 +4176,9 @@ fn printer_step(game: &mut Game<'_>) {
             continue;
         }
         let Some((status, wanted)) = with(|s| status_at(game, s, p)) else { continue };
-        if wanted.is_air() || matches!(wanted.name.as_str(), "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column") {
+        if wanted.is_air()
+            || matches!(wanted.name.as_str(), "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column")
+        {
             continue;
         }
         let mut needs_air = false;
@@ -3890,13 +4194,21 @@ fn printer_step(game: &mut Game<'_>) {
                     let id = game.world.block(below[0], below[1], below[2]);
                     let facts = game.res.facts();
                     let f = facts.get(id);
-                    let free = facts.is_air(id) || f.replaceable || (f.fluid != horizon_client::blocks::Fluid::None && !f.waterlogged);
+                    let free = facts.is_air(id)
+                        || f.replaceable
+                        || (f.fluid != horizon_client::blocks::Fluid::None && !f.waterlogged);
                     if free {
                         let comes = with(|s| status_at(game, s, below)).is_some_and(|(_, w)| !w.is_air());
                         waiting = Some(if comes {
                             format!("{} at {} {} {} waits for the block below", short(&wanted.name), p[0], p[1], p[2])
                         } else {
-                            format!("{} at {} {} {} would fall: nothing below in the schematic", short(&wanted.name), p[0], p[1], p[2])
+                            format!(
+                                "{} at {} {} {} would fall: nothing below in the schematic",
+                                short(&wanted.name),
+                                p[0],
+                                p[1],
+                                p[2]
+                            )
                         });
                         continue;
                     }
@@ -3908,7 +4220,8 @@ fn printer_step(game: &mut Game<'_>) {
                     let watched = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
                     let stuck = with(|s| s.recent.blocked(watched, now, settings.retry_ticks));
                     if !stuck
-                        && with(|s| status_at(game, s, watched)).is_some_and(|(st, w)| st == Status::Missing && !w.is_air())
+                        && with(|s| status_at(game, s, watched))
+                            .is_some_and(|(st, w)| st == Status::Missing && !w.is_air())
                     {
                         waiting = Some(format!("observer at {} {} {} waits for what it watches", p[0], p[1], p[2]));
                         continue;
@@ -3925,7 +4238,10 @@ fn printer_step(game: &mut Game<'_>) {
                     {
                         pillar = Some(format!(
                             "{} at {} {} {} only goes against a block on its {axis} side, with that face in view",
-                            short(&wanted.name), p[0], p[1], p[2]
+                            short(&wanted.name),
+                            p[0],
+                            p[1],
+                            p[2]
                         ));
                     }
                     continue;
@@ -3964,7 +4280,10 @@ fn printer_step(game: &mut Game<'_>) {
 
     let mut note = waiting.or(pillar).unwrap_or_else(|| {
         if unsupported > 0 {
-            format!("{unsupported} block{} wait for a neighbour to click against (air place is off)", if unsupported == 1 { "" } else { "s" })
+            format!(
+                "{unsupported} block{} wait for a neighbour to click against (air place is off)",
+                if unsupported == 1 { "" } else { "s" }
+            )
         } else if stuck > 0 {
             format!("{stuck} block{} can't be placed as wanted from where you stand", if stuck == 1 { "" } else { "s" })
         } else {
@@ -4030,7 +4349,9 @@ fn printer_step(game: &mut Game<'_>) {
         let what = match job {
             Job::Place => format!("placed {}", short(&wanted.name)),
             Job::Stack => format!("stacked {}", short(&wanted.name)),
-            Job::Adjust(n) => format!("set up {} ({n} click{} left)", short(&wanted.name), if n == 1 { "" } else { "s" }),
+            Job::Adjust(n) => {
+                format!("set up {} ({n} click{} left)", short(&wanted.name), if n == 1 { "" } else { "s" })
+            }
         };
         with(|s| {
             // An adjusted block gets its next click soon; on a server once its answer is in.
@@ -4147,7 +4468,11 @@ fn easy_place_click(game: &mut Game<'_>) -> bool {
     let Some(click) = aim_for(game, eye, reach, p, &wanted, &item, air) else {
         // With air place it would go: then nothing but the missing neighbour is in the way.
         let lonely = !air && aim_for(game, eye, reach, p, &wanted, &item, true).is_some();
-        let why = if lonely { ": no block next to it (easy air place is off)" } else { " can't go there as wanted from here" };
+        let why = if lonely {
+            ": no block next to it (easy air place is off)"
+        } else {
+            " can't go there as wanted from here"
+        };
         with(|s| s.easy_note = format!("{}{why}", short(&wanted.name)));
         return false;
     };
@@ -4173,7 +4498,9 @@ fn easy_place_refuses(game: &mut Game<'_>) -> bool {
     if !easy_active(game) {
         return false;
     }
-    let Some(item) = game.inventory.get(game.selected).and_then(Option::as_ref).map(|st| st.item.to_string()) else { return false };
+    let Some(item) = game.inventory.get(game.selected).and_then(Option::as_ref).map(|st| st.item.to_string()) else {
+        return false;
+    };
     let Some((origin, dir)) = game.aim() else { return false };
     let reach = game.reach();
     let Some(hit) = game.clip_ray(origin, dir, reach) else { return false };
@@ -4200,7 +4527,9 @@ fn easy_place_refuses(game: &mut Game<'_>) -> bool {
     };
     with(|s| {
         let Some((_, wanted)) = status_at(game, s, [pos.x, pos.y, pos.z]) else { return false };
-        if wanted.is_air() || matches!(wanted.name.as_str(), "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column") {
+        if wanted.is_air()
+            || matches!(wanted.name.as_str(), "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column")
+        {
             return false;
         }
         game_state(game, &mut s.states, state).name != wanted.name
@@ -4289,10 +4618,7 @@ fn clickable(game: &Game<'_>, support: [i32; 3], sneak: bool) -> bool {
     let sid = game.world.block(support[0], support[1], support[2]);
     let facts = game.res.facts();
     let sf = facts.get(sid);
-    !(facts.is_air(sid)
-        || sf.replaceable
-        || sf.outline.is_empty()
-        || (!sneak && interactive(&sf.name)))
+    !(facts.is_air(sid) || sf.replaceable || sf.outline.is_empty() || (!sneak && interactive(&sf.name)))
 }
 
 /// Whether `p` is empty, so a click can only come through one of its neighbours' faces (grass or
@@ -4404,7 +4730,9 @@ fn would_place(
         item: item.to_string(),
         can_use_game_master_blocks: game.can_use_game_master_blocks(),
     };
-    let Some((pos, state)) = game.with_level(|b, level, ticks| b.placement_preview(level, ticks, &ctx).map(|p| (p.pos, p.state))) else {
+    let Some((pos, state)) =
+        game.with_level(|b, level, ticks| b.placement_preview(level, ticks, &ctx).map(|p| (p.pos, p.state)))
+    else {
         return false;
     };
     if [pos.x, pos.y, pos.z] != p {
@@ -4432,7 +4760,15 @@ fn face_axes(f: [i32; 3]) -> (usize, usize, usize) {
 /// and a chest stays single), asking the game's own `placement_state` what each would place.
 /// With `air`, a spot no neighbour can be clicked for is clicked itself ("air place": the
 /// clicked block is replaceable, so `BlockPlaceContext` places into it), with any look.
-fn aim_for(game: &mut Game<'_>, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: &BlockState, item: &str, air: bool) -> Option<Click> {
+fn aim_for(
+    game: &mut Game<'_>,
+    eye: [f64; 3],
+    reach: f64,
+    p: [i32; 3],
+    wanted: &BlockState,
+    item: &str,
+    air: bool,
+) -> Option<Click> {
     let wanted_id = with(|s| wanted_id(game, s, wanted))?;
     const OFFSETS: [f64; 5] = [0.0, -0.3, 0.3, -0.42, 0.42];
     let sneaks: &[bool] = if game.remote.is_some() { &[false] } else { &[false, true] };
@@ -4440,7 +4776,9 @@ fn aim_for(game: &mut Game<'_>, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: 
     for &sneak in sneaks {
         for f in printer::FACES {
             let support = [p[0] + f[0], p[1] + f[1], p[2] + f[2]];
-            if (open && !(printer::face_fits(wanted, f) && printer::face_in_view(eye, reach, p, f))) || !clickable(game, support, sneak) {
+            if (open && !(printer::face_fits(wanted, f) && printer::face_in_view(eye, reach, p, f)))
+                || !clickable(game, support, sneak)
+            {
                 continue;
             }
             // The face of `support` that touches `p`.
@@ -4502,7 +4840,15 @@ fn aim_for(game: &mut Game<'_>, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: 
 /// A click on the block at `p` itself with more of its item, that makes it `wanted` (the top
 /// half onto a bottom slab, another candle...): looked at through its own shape, else (with
 /// `air`) aimed straight at a face.
-fn aim_stack(game: &mut Game<'_>, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: &BlockState, item: &str, air: bool) -> Option<Click> {
+fn aim_stack(
+    game: &mut Game<'_>,
+    eye: [f64; 3],
+    reach: f64,
+    p: [i32; 3],
+    wanted: &BlockState,
+    item: &str,
+    air: bool,
+) -> Option<Click> {
     let wanted_id = with(|s| wanted_id(game, s, wanted))?;
     const OFFSETS: [f64; 3] = [0.0, -0.3, 0.3];
     for f in printer::FACES {
@@ -4569,7 +4915,9 @@ fn tool_held(game: &Game<'_>) -> bool {
         load_settings(game, s);
         s.settings.tool.then(|| s.settings.tool_item.clone())
     });
-    item.is_some_and(|item| game.inventory.get(game.selected).and_then(Option::as_ref).is_some_and(|st| *st.item == *item))
+    item.is_some_and(|item| {
+        game.inventory.get(game.selected).and_then(Option::as_ref).is_some_and(|st| *st.item == *item)
+    })
 }
 
 /// Where a tool click puts a corner: the first block along the view within the tool's reach
@@ -4757,7 +5105,10 @@ fn wanted_in_view(game: &Game<'_>) -> Option<BlockState> {
 /// the hotbar, from the inventory into the hotbar, or in creative out of nothing. Whether the click
 /// was taken: not with the overlay off, nor when it isn't on such a block (the game's own pick).
 fn pick_wanted(game: &mut Game<'_>) -> bool {
-    if game.spectator() || !with(|s| s.settings.render && s.slots.iter().any(|x| x.shown)) || game.pick_entity_hit().is_some() {
+    if game.spectator()
+        || !with(|s| s.settings.render && s.slots.iter().any(|x| x.shown))
+        || game.pick_entity_hit().is_some()
+    {
         return false;
     }
     let Some(wanted) = wanted_in_view(game) else { return false };
@@ -4959,7 +5310,10 @@ fn tool_lines(s: &State) -> Vec<(String, u32)> {
             None => "No placement loaded".into(),
         };
         return vec![
-            ("Placement tool: left click selects the placement you look at · right click moves it there".into(), 0x55FFFF),
+            (
+                "Placement tool: left click selects the placement you look at · right click moves it there".into(),
+                0x55FFFF,
+            ),
             (selected, 0xE0E0E0),
             ("Alt+wheel moves it · Ctrl+wheel turns it · Shift: 5 · Ctrl+middle click: area mode".into(), 0xAAAAAA),
         ];
@@ -4976,7 +5330,12 @@ fn tool_lines(s: &State) -> Vec<(String, u32)> {
     vec![
         ("Selection tool: left click corner 1 · right click corner 2 · middle click picks a corner".into(), 0xFFFF55),
         (corners, 0xE0E0E0),
-        (format!("Alt+wheel moves {what} · Ctrl+wheel grows/shrinks where you look · Shift: 5 · Ctrl+middle click: placement mode"), 0xAAAAAA),
+        (
+            format!(
+                "Alt+wheel moves {what} · Ctrl+wheel grows/shrinks where you look · Shift: 5 · Ctrl+middle click: placement mode"
+            ),
+            0xAAAAAA,
+        ),
     ]
 }
 
@@ -5034,12 +5393,13 @@ fn write_file(
     let name = file.clone();
     std::thread::spawn(move || {
         let tmp = path.with_file_name(format!("{name}.tmp"));
-        let written = std::fs::write(&tmp, make().to_bytes()).map_err(|e| format!("{}: {e}", tmp.display())).and_then(|()| {
-            std::fs::rename(&tmp, &path).map_err(|e| {
-                let _ = std::fs::remove_file(&tmp);
-                format!("{}: {e}", path.display())
-            })
-        });
+        let written =
+            std::fs::write(&tmp, make().to_bytes()).map_err(|e| format!("{}: {e}", tmp.display())).and_then(|()| {
+                std::fs::rename(&tmp, &path).map_err(|e| {
+                    let _ = std::fs::remove_file(&tmp);
+                    format!("{}: {e}", path.display())
+                })
+            });
         let _ = tx.send(match written {
             Ok(()) => Ok(line()),
             Err(e) => Err(format!("Error: couldn't write {name}: {e}")),
@@ -5053,10 +5413,16 @@ fn write_file(
 fn file_stem(name: &str) -> Result<String, String> {
     let name = name.trim();
     let name = if name.to_ascii_lowercase().ends_with(".litematic") { &name[..name.len() - 10] } else { name };
-    let stem: String = name
-        .chars()
-        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '_' } else { c })
-        .collect();
+    let stem: String =
+        name.chars()
+            .map(|c| {
+                if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
     let stem = stem.trim_end_matches(['.', ' ']).trim().to_string();
     if stem.is_empty() {
         return Err("give it a name".into());
@@ -5072,10 +5438,13 @@ fn file_stem(name: &str) -> Result<String, String> {
 /// they are loaded; the file is written once the last one is in. Block entity data (chest
 /// contents, sign texts) and entities aren't known to the client this way and aren't saved.
 fn start_save(game: &mut Game<'_>, name: &str, overwrite: bool) -> Result<String, String> {
-    if let Some(file) = with(|s| s.save.as_ref().map(|j| j.file.clone()).or_else(|| s.save_write.as_ref().map(|w| w.file.clone()))) {
+    if let Some(file) =
+        with(|s| s.save.as_ref().map(|j| j.file.clone()).or_else(|| s.save_write.as_ref().map(|w| w.file.clone())))
+    {
         return Err(format!("{file} is still being saved (/hm save cancel stops it)"));
     }
-    let (lo, hi) = with(|s| s.area_box()).ok_or("set both corners first (the selection tool, or /hm pos1 and /hm pos2)")?;
+    let (lo, hi) =
+        with(|s| s.area_box()).ok_or("set both corners first (the selection tool, or /hm pos1 and /hm pos2)")?;
     let size = ::horizonmatica::core::area::size(lo, hi).ok_or("the area is too large to save")?;
     match ::horizonmatica::core::area::volume(size) {
         Some(volume) if volume <= MAX_SAVE => {}
@@ -5089,7 +5458,11 @@ fn start_save(game: &mut Game<'_>, name: &str, overwrite: bool) -> Result<String
     }
     let shape = &game.world.shape;
     if lo[1] < shape.min_y || hi[1] >= shape.min_y + shape.height {
-        return Err(format!("the area reaches outside the world (y {} to {})", shape.min_y, shape.min_y + shape.height - 1));
+        return Err(format!(
+            "the area reaches outside the world (y {} to {})",
+            shape.min_y,
+            shape.min_y + shape.height - 1
+        ));
     }
     let pending: std::collections::BTreeSet<(i32, i32)> =
         (lo[0] >> 4..=hi[0] >> 4).flat_map(|cx| (lo[2] >> 4..=hi[2] >> 4).map(move |cz| (cx, cz))).collect();
@@ -5171,7 +5544,8 @@ fn save_step(game: &mut Game<'_>) {
     }
     // What is still missing, nearest first.
     let me = feet(game).unwrap_or(job.lo);
-    let mut unloaded: Vec<(i32, i32)> = job.pending.iter().copied().filter(|c| game.world.chunks.get(c).is_none()).collect();
+    let mut unloaded: Vec<(i32, i32)> =
+        job.pending.iter().copied().filter(|c| game.world.chunks.get(c).is_none()).collect();
     unloaded.sort_by_key(|&(cx, cz)| {
         let (dx, dz) = (i64::from(cx * 16 + 8 - me[0]), i64::from(cz * 16 + 8 - me[2]));
         dx * dx + dz * dz
@@ -5372,7 +5746,9 @@ pub(super) fn hud(game: &Game<'_>, batch: &mut HudBatch, corners: &mut Corners) 
         let Some(slot) = s.sel() else {
             // Only an area selection: its size.
             return Some(match area {
-                Some(d) if s.settings.hud => vec![(format!("Horizonmatica area: {} x {} x {} (/hm save <name>)", d[0], d[1], d[2]), 0x55FFFFu32)],
+                Some(d) if s.settings.hud => {
+                    vec![(format!("Horizonmatica area: {} x {} x {} (/hm save <name>)", d[0], d[1], d[2]), 0x55FFFFu32)]
+                }
                 _ => Vec::new(),
             });
         };
@@ -5457,9 +5833,17 @@ pub(super) fn hud(game: &Game<'_>, batch: &mut HudBatch, corners: &mut Corners) 
     if with(|s| s.settings.materials_hud) && game.native_corner_shown(Corner::TopRight) {
         let list = material_list(game);
         let rows: Vec<_> = list.iter().filter(|m| m.missing > 0).take(14).collect();
-        let title = if rows.is_empty() { "Materials: nothing missing".to_string() } else { "Materials (missing / carried)".to_string() };
+        let title = if rows.is_empty() {
+            "Materials: nothing missing".to_string()
+        } else {
+            "Materials (missing / carried)".to_string()
+        };
         let text = |m: &Material| format!("{}  {} / {}", short(&m.item), m.missing, m.available);
-        let w = rows.iter().map(|m| game.native_text_width_of(&text(m)) + 16.0).fold(game.native_text_width_of(&title), f32::max) + 10.0;
+        let w = rows
+            .iter()
+            .map(|m| game.native_text_width_of(&text(m)) + 16.0)
+            .fold(game.native_text_width_of(&title), f32::max)
+            + 10.0;
         let h = 16.0 + rows.len() as f32 * 13.0;
         let (x, y) = corners.place(Corner::TopRight, w, h);
         game.native_fill(batch, [x, y, w, h], 0x9000_0000);
@@ -5577,7 +5961,13 @@ pub(super) fn screen(game: &mut Game<'_>, ui: &mut menus::Ui<'_>) {
     let w = (ui.width - 20.0).min(500.0).floor();
     let x0 = ((ui.width - w) / 2.0).floor();
     let loaded = with(|s| {
-        s.placement().map(|p| if s.slots.len() > 1 { format!("{} ({}/{})", display_name(p), s.selected + 1, s.slots.len()) } else { display_name(p) })
+        s.placement().map(|p| {
+            if s.slots.len() > 1 {
+                format!("{} ({}/{})", display_name(p), s.selected + 1, s.slots.len())
+            } else {
+                display_name(p)
+            }
+        })
     });
     ui.text_centered(game, ui.width / 2.0, 7.0, "Horizonmatica", 0xFFFFFF);
     if let Some(name) = &loaded {
@@ -5606,10 +5996,7 @@ pub(super) fn screen(game: &mut Game<'_>, ui: &mut menus::Ui<'_>) {
         KeyCode::Digit7,
         KeyCode::Digit8,
     ];
-    for (i, key) in digits
-        .into_iter()
-        .enumerate()
-    {
+    for (i, key) in digits.into_iter().enumerate() {
         if ui.key(key) {
             next = Some(i);
         }
@@ -5690,7 +6077,14 @@ fn tab_load(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         }
         let size = human_size(*size);
         let sw = ui.text_width(game, &size);
-        ui.text_fit(game, row[0] + 3.0, y + 3.0, row[2] - sw - 12.0, name, if is_selected { 0xFFFFFF } else { 0xD0D0D0 });
+        ui.text_fit(
+            game,
+            row[0] + 3.0,
+            y + 3.0,
+            row[2] - sw - 12.0,
+            name,
+            if is_selected { 0xFFFFFF } else { 0xD0D0D0 },
+        );
         ui.text_right(game, row[0] + row[2] - 3.0, y + 3.0, &size, 0x909090);
         if ui.clicked(row) {
             picked = Some(name.clone());
@@ -5745,7 +6139,13 @@ fn tab_load(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
                 }
             }
             let by = r[1] + r[3] - 68.0;
-            if ui.button_tip(game, [rx, by, rw, 20.0], "Load here", true, &["Places it at your feet (or click the file twice)"]) {
+            if ui.button_tip(
+                game,
+                [rx, by, rw, 20.0],
+                "Load here",
+                true,
+                &["Places it at your feet (or click the file twice)"],
+            ) {
                 act(game, &["load", name]);
                 with(|s| s.ui_tab = 1);
             }
@@ -5756,7 +6156,8 @@ fn tab_load(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     }
     let by = r[1] + r[3] - 44.0;
     let half = ((rw - 4.0) / 2.0).floor();
-    if ui.button_tip(game, [rx, by, half, 20.0], "Reload last", true, &["Loads the last schematic again where it was"]) {
+    if ui.button_tip(game, [rx, by, half, 20.0], "Reload last", true, &["Loads the last schematic again where it was"])
+    {
         act(game, &["reload"]);
     }
     if ui.button(game, [rx + half + 4.0, by, rw - half - 4.0, 20.0], "Open folder", true) {
@@ -5841,7 +6242,13 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     if ui.button_tip(game, [r[0], by, half, 20.0], "Load more", true, &["Another schematic, as one more placement"]) {
         with(|s| s.ui_tab = 0);
     }
-    if ui.button_tip(game, [r[0] + half + 4.0, by, lw - half - 4.0, 20.0], "Unload all", true, &["Removes every placement"]) {
+    if ui.button_tip(
+        game,
+        [r[0] + half + 4.0, by, lw - half - 4.0, 20.0],
+        "Unload all",
+        true,
+        &["Removes every placement"],
+    ) {
         act(game, &["unload", "all"]);
     }
 
@@ -5864,7 +6271,10 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
             s.settings.tool_placement,
         ))
     });
-    let Some((name, origin, size, rotation, mirror, layers, moving, shown, locked, tally, tool_placement)) = info else { return };
+    let Some((name, origin, size, rotation, mirror, layers, moving, shown, locked, tally, tool_placement)) = info
+    else {
+        return;
+    };
     let x = r[0] + lw + 8.0;
     // Right: the selected placement, scrolled where the window is too low for it (at 720p).
     let area = [x, r[1], r[2] - lw - 8.0, r[3]];
@@ -5876,12 +6286,24 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     let (mut y, mark) = ui.scroll_begin("placement_info", area, content);
     ui.text_fit(game, x, y + 1.0, w, &format!("{}. {name}", selected + 1), 0xFFFFFF);
     y += 12.0;
-    ui.text_fit(game, x, y, w, &format!("{} x {} x {} · rotation {rotation} · mirror {mirror}", size[0], size[1], size[2]), 0xC0C0C0);
+    ui.text_fit(
+        game,
+        x,
+        y,
+        w,
+        &format!("{} x {} x {} · rotation {rotation} · mirror {mirror}", size[0], size[1], size[2]),
+        0xC0C0C0,
+    );
     y += 11.0;
     match tally {
-        Some((pct, missing, wrong, extra)) => {
-            ui.text_fit(game, x, y, w, &format!("{pct:.1}% done · {missing} missing · {wrong} wrong · {extra} extra"), 0x55FF55)
-        }
+        Some((pct, missing, wrong, extra)) => ui.text_fit(
+            game,
+            x,
+            y,
+            w,
+            &format!("{pct:.1}% done · {missing} missing · {wrong} wrong · {extra} extra"),
+            0x55FF55,
+        ),
         None => ui.text_fit(game, x, y, w, "Checking the world...", 0xA0A0A0),
     }
     y += 14.0;
@@ -5895,7 +6317,13 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     if ui.button_tip(game, [x + third + 4.0, y, third, 20.0], if locked { "Unlock" } else { "Lock" }, true, &tip) {
         act(game, &["lock", "toggle"]);
     }
-    if ui.button_tip(game, [x + 2.0 * (third + 4.0), y, w - 2.0 * (third + 4.0), 20.0], "Unload", true, &["Removes this placement (the world stays as it is)"]) {
+    if ui.button_tip(
+        game,
+        [x + 2.0 * (third + 4.0), y, w - 2.0 * (third + 4.0), 20.0],
+        "Unload",
+        true,
+        &["Removes this placement (the world stays as it is)"],
+    ) {
         act(game, &["unload"]);
     }
     y += 24.0;
@@ -5915,7 +6343,8 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     let ox = ui.edit(game, "ox", [fx, y + 1.0, fw - 2.0, 18.0], "x", 9);
     let oy = ui.edit(game, "oy", [fx + fw, y + 1.0, fw - 2.0, 18.0], "y", 9);
     let oz = ui.edit(game, "oz", [fx + 2.0 * fw, y + 1.0, fw - 2.0, 18.0], "z", 9);
-    let set = ui.button(game, [fx + 3.0 * fw + 2.0, y, 40.0, 20.0], "Set", free) || (typing && ui.key(winit::keyboard::KeyCode::Enter));
+    let set = ui.button(game, [fx + 3.0 * fw + 2.0, y, 40.0, 20.0], "Set", free)
+        || (typing && ui.key(winit::keyboard::KeyCode::Enter));
     if set {
         match (ox.trim().parse::<i32>(), oy.trim().parse::<i32>(), oz.trim().parse::<i32>()) {
             (Ok(a), Ok(b), Ok(c)) => act(game, &["origin", &a.to_string(), &b.to_string(), &c.to_string()]),
@@ -5927,8 +6356,14 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     // Nudge buttons: 1 block, 10 with Shift.
     let step = if ui.shift { 10 } else { 1 };
     let bw = ((w - 10.0) / 6.0).floor();
-    let nudges: [(&str, [i32; 3]); 6] =
-        [("-X", [-1, 0, 0]), ("+X", [1, 0, 0]), ("-Y", [0, -1, 0]), ("+Y", [0, 1, 0]), ("-Z", [0, 0, -1]), ("+Z", [0, 0, 1])];
+    let nudges: [(&str, [i32; 3]); 6] = [
+        ("-X", [-1, 0, 0]),
+        ("+X", [1, 0, 0]),
+        ("-Y", [0, -1, 0]),
+        ("+Y", [0, 1, 0]),
+        ("-Z", [0, 0, -1]),
+        ("+Z", [0, 0, 1]),
+    ];
     for (i, (label, d)) in nudges.into_iter().enumerate() {
         let tip = format!("Move {step} block{} ({label}); Shift: 10", if step == 1 { "" } else { "s" });
         if ui.button_tip(game, [x + i as f32 * (bw + 2.0), y, bw, 20.0], label, free, &[&tip]) {
@@ -5941,7 +6376,13 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         act(game, &["origin", "here"]);
     }
     let label = format!("Move mode: {}", if moving { "ON" } else { "OFF" });
-    if ui.button_tip(game, [x + half + 4.0, y, w - half - 4.0, 20.0], &label, free, &["Wheel, arrows and PgUp/PgDn move it in the world (N)"]) {
+    if ui.button_tip(
+        game,
+        [x + half + 4.0, y, w - half - 4.0, 20.0],
+        &label,
+        free,
+        &["Wheel, arrows and PgUp/PgDn move it in the world (N)"],
+    ) {
         toggle_move_mode(game);
         if with(|s| s.moving) {
             ui.close();
@@ -5957,7 +6398,13 @@ fn tab_placement(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         act(game, &["rotate", "cw"]);
     }
     let tip = ["none, x (front-back), z (left-right)"];
-    if ui.button_tip(game, [x + 2.0 * (third + 4.0), y, w - 2.0 * (third + 4.0), 20.0], &format!("Mirror: {mirror}"), free, &tip) {
+    if ui.button_tip(
+        game,
+        [x + 2.0 * (third + 4.0), y, w - 2.0 * (third + 4.0), 20.0],
+        &format!("Mirror: {mirror}"),
+        free,
+        &tip,
+    ) {
         menu_action(game, "mirror_next");
     }
     y += 24.0;
@@ -6013,7 +6460,8 @@ fn tab_save(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         let rgb = if i == 0 { 0xFF7070 } else { 0x7090FF };
         ui.text(game, r[0], y + 6.0, &format!("Corner {}", i + 1), rgb);
         let fx = r[0] + label_w;
-        let v = [0, 1, 2].map(|k| ui.edit(game, &ids[k], [fx + k as f32 * fw, y + 1.0, fw - 2.0, 18.0], ["x", "y", "z"][k], 9));
+        let v = [0, 1, 2]
+            .map(|k| ui.edit(game, &ids[k], [fx + k as f32 * fw, y + 1.0, fw - 2.0, 18.0], ["x", "y", "z"][k], 9));
         let mut x = fx + 3.0 * fw + 2.0;
         let cmd = if i == 0 { "pos1" } else { "pos2" };
         if ui.button(game, [x, y, 40.0, 20.0], "Set", true) {
@@ -6050,7 +6498,13 @@ fn tab_save(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     let progress = with(|s| save_lines(game, s));
     if let Some((lines, done)) = &progress {
         // While it runs: Cancel in Save's place, the progress above the note at the bottom.
-        if ui.button_tip(game, [r[0] + r[2] - 100.0, y, 100.0, 20.0], "Cancel", with(|s| s.save.is_some()), &["Stops the save; nothing is written"]) {
+        if ui.button_tip(
+            game,
+            [r[0] + r[2] - 100.0, y, 100.0, 20.0],
+            "Cancel",
+            with(|s| s.save.is_some()),
+            &["Stops the save; nothing is written"],
+        ) {
             act(game, &["save", "cancel"]);
         }
         let bar = [r[0], r[1] + r[3] - 80.0, r[2], 20.0];
@@ -6219,7 +6673,8 @@ fn tab_keys(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
             s.ui_message = "All keys are back to their defaults".into();
         });
     }
-    let hint = if capture.is_some() { "Press a key. Backspace clears, a click cancels." } else { "Click a key to change it." };
+    let hint =
+        if capture.is_some() { "Press a key. Backspace clears, a click cancels." } else { "Click a key to change it." };
     ui.text_fit(game, r[0] + 128.0, by + 6.0, r[2] - 128.0, hint, 0xA0A0A0);
 }
 
@@ -6252,7 +6707,10 @@ fn tab_printer(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     let paste_y = (r[1] + r[3] - 46.0).max(y + used + 6.0);
     let pasting = with(|s| s.paste.is_some());
     let label = if pasting { "Stop pasting" } else { "Paste into the world" };
-    let tip: &[&str] = &["Puts the selected placement into the world at once with /fill and /setblock.", "Needs the permission for commands (cheats on, or op). /hm paste replace clears air too."];
+    let tip: &[&str] = &[
+        "Puts the selected placement into the world at once with /fill and /setblock.",
+        "Needs the permission for commands (cheats on, or op). /hm paste replace clears air too.",
+    ];
     if ui.button_tip(game, [r[0], paste_y, r[2] / 2.0, 20.0], label, loaded, tip) {
         act(game, if pasting { &["paste", "cancel"] } else { &["paste"] });
     }
@@ -6268,16 +6726,30 @@ fn tab_printer(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
 
 fn tab_display(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     let mut events = Vec::new();
-    let (faces, sections, todo, radius, limit) =
-        with(|s| (s.mesh.quads, s.mesh.built.len(), s.mesh.todo, render_radius(game, &s.settings), s.settings.max_faces));
+    let (faces, sections, todo, radius, limit) = with(|s| {
+        (s.mesh.quads, s.mesh.built.len(), s.mesh.todo, render_radius(game, &s.settings), s.settings.max_faces)
+    });
     let full = limit != 0 && faces >= limit;
     let line = format!(
         "Overlay: {faces} faces in {sections} sections, ~{} video memory · radius {radius} blocks{}",
         mib(faces * FACE_BYTES),
-        if full { " · FULL".to_string() } else if todo > 0 { format!(" · {todo} to build") } else { String::new() }
+        if full {
+            " · FULL".to_string()
+        } else if todo > 0 {
+            format!(" · {todo} to build")
+        } else {
+            String::new()
+        }
     );
     ui.text_fit(game, r[0], r[1] + r[3] - 22.0, r[2], &line, if full { 0xFFFF55 } else { 0xA0A0A0 });
-    ui.text_fit(game, r[0], r[1] + r[3] - 11.0, r[2], "Beyond the menu: /hm radius <blocks>, /hm faces <n>|none", 0x808080);
+    ui.text_fit(
+        game,
+        r[0],
+        r[1] + r[3] - 11.0,
+        r[2],
+        "Beyond the menu: /hm radius <blocks>, /hm faces <n>|none",
+        0x808080,
+    );
     let mut y = r[1];
     for (title, page) in [("World overlay", "display"), ("HUD", "hud")] {
         ui.text(game, r[0], y + 2.0, title, 0xFFFFFF);
@@ -6309,7 +6781,13 @@ fn tab_materials(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     if ui.button_tip(game, [r[0] + r[2] - bw - 136.0, r[1], 78.0, 20.0], "Replace...", !list.is_empty(), &tip) {
         with(|s| s.ui_replace = true);
     }
-    if ui.button_tip(game, [r[0] + r[2] - bw, r[1], bw, 20.0], &format!("HUD list: {}", if hud { "ON" } else { "OFF" }), true, &["The list in the corner while playing (J)"]) {
+    if ui.button_tip(
+        game,
+        [r[0] + r[2] - bw, r[1], bw, 20.0],
+        &format!("HUD list: {}", if hud { "ON" } else { "OFF" }),
+        true,
+        &["The list in the corner while playing (J)"],
+    ) {
         with(|s| {
             s.settings.materials_hud = !s.settings.materials_hud;
             save_settings(game, &s.settings);
@@ -6327,7 +6805,8 @@ fn tab_materials(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     };
     ui.text_fit(game, r[0], r[1] + 6.0, r[2] - bw - 140.0, &summary, 0xE0E0E0);
     // The highlights: what they mark, and a row of the list below picks one item.
-    let (missing, wrong, only) = with(|s| (s.settings.highlight_missing, s.settings.highlight_wrong, s.highlight_item.clone()));
+    let (missing, wrong, only) =
+        with(|s| (s.settings.highlight_missing, s.settings.highlight_wrong, s.highlight_item.clone()));
     let on_off_text = |on: bool| if on { "ON" } else { "OFF" };
     ui.text(game, r[0], r[1] + 30.0, "Highlight", 0xE0E0E0);
     let toggle = |game: &mut Game<'_>, change: &dyn Fn(&mut Settings)| {
@@ -6337,10 +6816,22 @@ fn tab_materials(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         });
     };
     let tip = ["Marks them through everything, however far"];
-    if ui.button_tip(game, [r[0] + 52.0, r[1] + 24.0, 86.0, 20.0], &format!("Missing: {}", on_off_text(missing)), true, &tip) {
+    if ui.button_tip(
+        game,
+        [r[0] + 52.0, r[1] + 24.0, 86.0, 20.0],
+        &format!("Missing: {}", on_off_text(missing)),
+        true,
+        &tip,
+    ) {
         toggle(game, &|st: &mut Settings| st.highlight_missing = !st.highlight_missing);
     }
-    if ui.button_tip(game, [r[0] + 142.0, r[1] + 24.0, 80.0, 20.0], &format!("Wrong: {}", on_off_text(wrong)), true, &tip) {
+    if ui.button_tip(
+        game,
+        [r[0] + 142.0, r[1] + 24.0, 80.0, 20.0],
+        &format!("Wrong: {}", on_off_text(wrong)),
+        true,
+        &tip,
+    ) {
         toggle(game, &|st: &mut Settings| st.highlight_wrong = !st.highlight_wrong);
     }
     let shown = only.as_deref().map_or_else(|| "All items".to_string(), pretty_item);
@@ -6498,7 +6989,8 @@ fn replace_view(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     let (from, to) = with(|s| (s.ui_replace_from.clone(), s.ui_replace_to.clone()));
     let from = from.filter(|f| mine.iter().any(|(b, _)| b == f));
     let right = r[0] + r[2];
-    let tip: Vec<String> = rules.iter().rev().take(8).map(|(a, b)| format!("{} -> {}", pretty_item(a), pretty_item(b))).collect();
+    let tip: Vec<String> =
+        rules.iter().rev().take(8).map(|(a, b)| format!("{} -> {}", pretty_item(a), pretty_item(b))).collect();
     let mut tip: Vec<&str> = tip.iter().map(String::as_str).collect();
     tip.insert(0, "Takes the last one back");
     let text = match rules.len() {
@@ -6506,11 +6998,24 @@ fn replace_view(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         1 => "1 replacement, not saved".to_string(),
         n => format!("{n} replacements, not saved"),
     };
-    ui.text_fit(game, r[0] + 52.0, r[1] + 6.0, r[2] - 52.0 - 112.0, &text, if rules.is_empty() { 0xE0E0E0 } else { 0xFFFF55 });
+    ui.text_fit(
+        game,
+        r[0] + 52.0,
+        r[1] + 6.0,
+        r[2] - 52.0 - 112.0,
+        &text,
+        if rules.is_empty() { 0xE0E0E0 } else { 0xFFFF55 },
+    );
     if ui.button_tip(game, [right - 104.0, r[1], 50.0, 20.0], "Undo", !rules.is_empty(), &tip) {
         act(game, &["replace", "undo"]);
     }
-    if ui.button_tip(game, [right - 50.0, r[1], 50.0, 20.0], "Reset", !rules.is_empty(), &["Takes all replacements back"]) {
+    if ui.button_tip(
+        game,
+        [right - 50.0, r[1], 50.0, 20.0],
+        "Reset",
+        !rules.is_empty(),
+        &["Takes all replacements back"],
+    ) {
         act(game, &["replace", "reset"]);
     }
 
@@ -6518,7 +7023,8 @@ fn replace_view(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     let top = r[1] + 24.0;
     let (ly, lh) = (top + 22.0, r[3] - 24.0 - 22.0 - 50.0);
     // Left: what is in the schematic.
-    let query = ui.edit(game, "replace_mine", [r[0] + 1.0, top, half - 2.0, 18.0], "In the schematic...", 64).to_lowercase();
+    let query =
+        ui.edit(game, "replace_mine", [r[0] + 1.0, top, half - 2.0, 18.0], "In the schematic...", 64).to_lowercase();
     let labels: Vec<(String, String)> = mine.iter().map(|(b, _)| (block_item(game, b), pretty_item(b))).collect();
     let rows: Vec<(&str, &str, &str, String)> = mine
         .iter()
@@ -6600,7 +7106,11 @@ fn tab_credits(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     y += 20.0;
     let people: [(&str, &str, &str); 4] = [
         ("Litematica", "by masa (maruohon), maintained by Sakura-Ryoko", "github.com/maruohon/litematica"),
-        ("Litematica Printer", "by aleksilassila, maintained by Sakura-Ryoko", "github.com/aleksilassila/litematica-printer"),
+        (
+            "Litematica Printer",
+            "by aleksilassila, maintained by Sakura-Ryoko",
+            "github.com/aleksilassila/litematica-printer",
+        ),
         ("Horizon", "by the horizon-rust team", "github.com/horizon-rust/horizon"),
         ("File formats", "Litematica, Sponge/WorldEdit, MCEdit, Mojang", ".litematic .schem .schematic .nbt"),
     ];
@@ -6612,7 +7122,13 @@ fn tab_credits(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         ui.text_centered(game, cx, y, link, 0x808080);
         y += 17.0;
     }
-    ui.text_centered(game, cx, y, "Not made or endorsed by them. No code copied: format and behaviour re-created.", 0xA0A0A0);
+    ui.text_centered(
+        game,
+        cx,
+        y,
+        "Not made or endorsed by them. No code copied: format and behaviour re-created.",
+        0xA0A0A0,
+    );
     if ui.button(game, [cx - 100.0, r[1] + r[3] - 20.0, 200.0, 20.0], "Show the credits in chat", true) {
         menu_action(game, "credits_chat");
     }

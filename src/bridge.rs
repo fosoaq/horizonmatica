@@ -420,12 +420,16 @@ pub fn draw(world: &mut horizon_client_render::render_slots::WorldDrawn<'_>) {
         world.depth_size[0] as f32 / world.size[0].max(1) as f32,
         world.depth_size[1] as f32 / world.size[1].max(1) as f32,
     ];
-    let uniform = |params| Uniform { clip: clip.to_cols_array_2d(), params, offset: [offset.x, offset.y, offset.z, 0.0] };
+    let uniform =
+        |params| Uniform { clip: clip.to_cols_array_2d(), params, offset: [offset.x, offset.y, offset.z, 0.0] };
     world.queue.write_buffer(&gpu.uniform, 0, bytemuck::bytes_of(&uniform(params)));
-    world.queue.write_buffer(&gpu.marks_uniform, 0, bytemuck::bytes_of(&uniform([params[0], 1.0, params[2], params[3]])));
-    let atlas_view = world
-        .atlas
-        .map_or_else(|| gpu.white.create_view(&Default::default()), |a| a.create_view(&Default::default()));
+    world.queue.write_buffer(
+        &gpu.marks_uniform,
+        0,
+        bytemuck::bytes_of(&uniform([params[0], 1.0, params[2], params[3]])),
+    );
+    let atlas_view =
+        world.atlas.map_or_else(|| gpu.white.create_view(&Default::default()), |a| a.create_view(&Default::default()));
     let group_with = |buffer: &wgpu::Buffer| {
         world.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Horizonmatica ghost resources"),

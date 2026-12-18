@@ -102,11 +102,8 @@ pub fn face_in_view(eye: [f64; 3], reach: f64, p: [i32; 3], f: [i32; 3]) -> bool
     // The nearest point of the face.
     let dist2: f64 = (0..3)
         .map(|i| {
-            let d = if i == axis {
-                plane - eye[i]
-            } else {
-                eye[i] - eye[i].clamp(f64::from(p[i]), f64::from(p[i]) + 1.0)
-            };
+            let d =
+                if i == axis { plane - eye[i] } else { eye[i] - eye[i].clamp(f64::from(p[i]), f64::from(p[i]) + 1.0) };
             d * d
         })
         .sum();
@@ -146,13 +143,38 @@ pub fn face_fits(state: &crate::BlockState, f: [i32; 3]) -> bool {
 pub fn place_class(state: &crate::BlockState) -> u8 {
     let name = state.name.strip_prefix("minecraft:").unwrap_or(&state.name);
     const SOURCES: &[&str] = &[
-        "redstone_block", "redstone_torch", "redstone_wall_torch", "lever", "daylight_detector", "target",
-        "tripwire_hook", "tripwire", "trapped_chest", "lectern", "sculk_sensor", "calibrated_sculk_sensor",
-        "lightning_rod", "detector_rail",
+        "redstone_block",
+        "redstone_torch",
+        "redstone_wall_torch",
+        "lever",
+        "daylight_detector",
+        "target",
+        "tripwire_hook",
+        "tripwire",
+        "trapped_chest",
+        "lectern",
+        "sculk_sensor",
+        "calibrated_sculk_sensor",
+        "lightning_rod",
+        "detector_rail",
     ];
     const SIGNAL: &[&str] = &[
-        "redstone_wire", "repeater", "comparator", "piston", "sticky_piston", "dispenser", "dropper", "hopper",
-        "note_block", "redstone_lamp", "powered_rail", "activator_rail", "tnt", "crafter", "bell", "copper_bulb",
+        "redstone_wire",
+        "repeater",
+        "comparator",
+        "piston",
+        "sticky_piston",
+        "dispenser",
+        "dropper",
+        "hopper",
+        "note_block",
+        "redstone_lamp",
+        "powered_rail",
+        "activator_rail",
+        "tnt",
+        "crafter",
+        "bell",
+        "copper_bulb",
     ];
     if name == "observer" {
         3
@@ -176,8 +198,15 @@ pub fn falls(state: &crate::BlockState) -> bool {
     let name = state.name.strip_prefix("minecraft:").unwrap_or(&state.name);
     matches!(
         name,
-        "sand" | "red_sand" | "suspicious_sand" | "gravel" | "suspicious_gravel" | "anvil" | "chipped_anvil"
-            | "damaged_anvil" | "dragon_egg"
+        "sand"
+            | "red_sand"
+            | "suspicious_sand"
+            | "gravel"
+            | "suspicious_gravel"
+            | "anvil"
+            | "chipped_anvil"
+            | "damaged_anvil"
+            | "dragon_egg"
     ) || name.ends_with("_concrete_powder")
 }
 

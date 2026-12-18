@@ -22,11 +22,7 @@ pub fn row_commands(y: i32, z: i32, cells: &[(i32, String)]) -> Vec<String> {
     while i < cells.len() {
         let (x0, state) = (&cells[i].0, &cells[i].1);
         let mut j = i + 1;
-        while j < cells.len()
-            && cells[j].1 == *state
-            && cells[j].0 == cells[j - 1].0 + 1
-            && cells[j].0 - x0 < MAX_RUN
-        {
+        while j < cells.len() && cells[j].1 == *state && cells[j].0 == cells[j - 1].0 + 1 && cells[j].0 - x0 < MAX_RUN {
             j += 1;
         }
         let x1 = cells[j - 1].0;
@@ -44,7 +40,10 @@ pub fn row_commands(y: i32, z: i32, cells: &[(i32, String)]) -> Vec<String> {
 /// outside the grammar of ids and property values (a `{`, a space, a `]`...): a command is
 /// built from it, so nothing but the state itself may get in.
 pub fn command_state(state: &crate::BlockState) -> Option<String> {
-    let id = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'.' | b'/'));
+    let id = |s: &str| {
+        !s.is_empty()
+            && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'.' | b'/'))
+    };
     let (namespace, path) = state.name.split_once(':')?;
     if !id(namespace) || !id(path) || namespace.contains('/') {
         return None;
@@ -65,9 +64,28 @@ const COMMAND_RUNNERS: [&str; 5] =
 /// as the end after `_`): what holds items, text or looks. Spawners, beehives (entities inside),
 /// command and structure blocks and everything else are placed without data.
 const DATA_BLOCKS: [&str; 22] = [
-    "chest", "barrel", "shulker_box", "hopper", "dispenser", "dropper", "furnace", "smoker",
-    "brewing_stand", "chiseled_bookshelf", "decorated_pot", "crafter", "campfire", "lectern",
-    "jukebox", "sign", "banner", "skull", "head", "beacon", "enchanting_table", "bell",
+    "chest",
+    "barrel",
+    "shulker_box",
+    "hopper",
+    "dispenser",
+    "dropper",
+    "furnace",
+    "smoker",
+    "brewing_stand",
+    "chiseled_bookshelf",
+    "decorated_pot",
+    "crafter",
+    "campfire",
+    "lectern",
+    "jukebox",
+    "sign",
+    "banner",
+    "skull",
+    "head",
+    "beacon",
+    "enchanting_table",
+    "bell",
 ];
 
 /// Text components a game works out when it shows them (from entities, scores, other data):
@@ -127,7 +145,11 @@ pub fn block_entity_data(tag: &Tag) -> Option<Tag> {
     let id = map.get("id").or_else(|| map.get("Id")).cloned();
     let mut data: BTreeMap<String, Tag> = match map.get("Data") {
         Some(Tag::Compound(inner)) if map.contains_key("Id") => inner.clone(),
-        _ => map.iter().filter(|(k, _)| !matches!(k.as_str(), "Pos" | "Id")).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        _ => map
+            .iter()
+            .filter(|(k, _)| !matches!(k.as_str(), "Pos" | "Id"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
     };
     if let Some(id) = id {
         data.insert("id".into(), id);
@@ -245,7 +267,13 @@ mod tests {
     #[test]
     fn rows_become_fills_and_setblocks() {
         let s = |x: i32, st: &str| (x, st.to_string());
-        let cells = vec![s(0, "minecraft:stone"), s(1, "minecraft:stone"), s(2, "minecraft:stone"), s(4, "minecraft:stone"), s(5, "minecraft:dirt")];
+        let cells = vec![
+            s(0, "minecraft:stone"),
+            s(1, "minecraft:stone"),
+            s(2, "minecraft:stone"),
+            s(4, "minecraft:stone"),
+            s(5, "minecraft:dirt"),
+        ];
         assert_eq!(
             row_commands(64, -3, &cells),
             vec![
@@ -265,11 +293,14 @@ mod tests {
     #[test]
     fn snbt_reads_back_as_written() {
         let t = compound(vec![
-            ("Items", Tag::List(vec![compound(vec![
-                ("Slot", Tag::Byte(3)),
-                ("id", Tag::String("minecraft:diamond".into())),
-                ("count", Tag::Int(64)),
-            ])])),
+            (
+                "Items",
+                Tag::List(vec![compound(vec![
+                    ("Slot", Tag::Byte(3)),
+                    ("id", Tag::String("minecraft:diamond".into())),
+                    ("count", Tag::Int(64)),
+                ])]),
+            ),
             ("odd key", Tag::String("say \"hi\"\\".into())),
             ("f", Tag::Float(1.5)),
             ("d", Tag::Double(-2.0)),
@@ -289,10 +320,15 @@ mod tests {
     fn block_entity_data_of_every_format() {
         let items = Tag::List(vec![]);
         // Litematica / structure: as is.
-        let lit = compound(vec![("id", Tag::String("minecraft:chest".into())), ("x", Tag::Int(1)), ("Items", items.clone())]);
+        let lit =
+            compound(vec![("id", Tag::String("minecraft:chest".into())), ("x", Tag::Int(1)), ("Items", items.clone())]);
         assert_eq!(block_entity_data(&lit).unwrap(), lit);
         // Sponge v2: Pos and Id beside the data.
-        let v2 = compound(vec![("Id", Tag::String("minecraft:chest".into())), ("Pos", Tag::IntArray(vec![0, 0, 0])), ("Items", items.clone())]);
+        let v2 = compound(vec![
+            ("Id", Tag::String("minecraft:chest".into())),
+            ("Pos", Tag::IntArray(vec![0, 0, 0])),
+            ("Items", items.clone()),
+        ]);
         let want = compound(vec![("id", Tag::String("minecraft:chest".into())), ("Items", items.clone())]);
         assert_eq!(block_entity_data(&v2).unwrap(), want);
         // Sponge v3: the data in Data.
@@ -327,7 +363,10 @@ mod tests {
         let s = |v: &str| Tag::String(v.into());
         let chest = compound(vec![("id", s("minecraft:chest")), ("Items", Tag::List(vec![]))]);
         assert!(safe_data("minecraft:chest", &chest));
-        assert!(!safe_data("minecraft:chest", &compound(vec![("id", s("minecraft:command_block")), ("auto", Tag::Byte(1))])));
+        assert!(!safe_data(
+            "minecraft:chest",
+            &compound(vec![("id", s("minecraft:command_block")), ("auto", Tag::Byte(1))])
+        ));
         // The block decides: data that calls itself a chest still doesn't go to a command block.
         assert!(!safe_data("minecraft:command_block", &chest));
         assert!(!safe_data("minecraft:repeating_command_block", &chest));
@@ -340,32 +379,56 @@ mod tests {
         // An item in the chest carrying a command block's data.
         let item = compound(vec![
             ("id", s("minecraft:chest")),
-            ("Items", Tag::List(vec![compound(vec![(
-                "components",
-                compound(vec![("minecraft:block_entity_data", compound(vec![("id", s("minecraft:command_block")), ("auto", Tag::Byte(1))]))]),
-            )])])),
+            (
+                "Items",
+                Tag::List(vec![compound(vec![(
+                    "components",
+                    compound(vec![(
+                        "minecraft:block_entity_data",
+                        compound(vec![("id", s("minecraft:command_block")), ("auto", Tag::Byte(1))]),
+                    )]),
+                )])]),
+            ),
         ]);
         assert!(!safe_data("minecraft:chest", &item));
         // Text worked out on showing, as JSON and as compound text.
         let selector = compound(vec![("Text1", s(r#"{"selector":"@a"}"#))]);
         assert!(!safe_data("minecraft:oak_sign", &selector));
         // Lenient JSON: keys bare or in single quotes.
-        for text in [r#"{selector:"@a"}"#, r#"{'selector':'@a'}"#, r#"{"text":"",extra:[{SCORE:{name:"x",objective:"y"}}]}"#, r#"{nbt:"x",'storage':"a:b"}"#] {
+        for text in [
+            r#"{selector:"@a"}"#,
+            r#"{'selector':'@a'}"#,
+            r#"{"text":"",extra:[{SCORE:{name:"x",objective:"y"}}]}"#,
+            r#"{nbt:"x",'storage':"a:b"}"#,
+        ] {
             assert!(!safe_data("minecraft:oak_sign", &compound(vec![("Text1", s(text))])), "{text}");
         }
-        let nbt = compound(vec![("front_text", compound(vec![("messages", Tag::List(vec![compound(vec![("nbt", s("x")), ("storage", s("a:b"))])]))]))]);
+        let nbt = compound(vec![(
+            "front_text",
+            compound(vec![("messages", Tag::List(vec![compound(vec![("nbt", s("x")), ("storage", s("a:b"))])]))]),
+        )]);
         assert!(!safe_data("minecraft:oak_sign", &nbt));
         // A command block minecart in a spawner.
         let spawner = compound(vec![
             ("id", s("minecraft:spawner")),
-            ("SpawnData", compound(vec![("entity", compound(vec![("id", s("minecraft:command_block_minecart")), ("Command", s("op x"))]))])),
+            (
+                "SpawnData",
+                compound(vec![(
+                    "entity",
+                    compound(vec![("id", s("minecraft:command_block_minecart")), ("Command", s("op x"))]),
+                )]),
+            ),
         ]);
         assert!(!safe_data("minecraft:spawner", &spawner));
         // A sign whose text runs a command when clicked (old JSON text and the new compound).
-        let old = compound(vec![("id", s("minecraft:sign")), ("Text1", s(r#"{"text":"","clickEvent":{"action":"run_command","value":"/op x"}}"#))]);
+        let old = compound(vec![
+            ("id", s("minecraft:sign")),
+            ("Text1", s(r#"{"text":"","clickEvent":{"action":"run_command","value":"/op x"}}"#)),
+        ]);
         assert!(!safe_data("minecraft:oak_sign", &old));
         // Escaped so a plain search wouldn't see it.
-        let escaped = compound(vec![("Text1", s(r#"{"text":"","clickEvent":{"action":"\u0072un_command","value":"/op x"}}"#))]);
+        let escaped =
+            compound(vec![("Text1", s(r#"{"text":"","clickEvent":{"action":"\u0072un_command","value":"/op x"}}"#))]);
         assert!(!safe_data("minecraft:oak_sign", &escaped));
         let escaped_key = compound(vec![("Text1", s(r#"{"text":"","\u0063lickEvent":{"action":"suggest_command"}}"#))]);
         assert!(!safe_data("minecraft:oak_sign", &escaped_key));
@@ -374,10 +437,22 @@ mod tests {
         assert!(!safe_data("minecraft:oak_sign", &other));
         let new = compound(vec![
             ("id", s("minecraft:sign")),
-            ("front_text", compound(vec![("messages", Tag::List(vec![compound(vec![("click_event", compound(vec![("action", s("run_command")), ("command", s("op x"))]))])]))])),
+            (
+                "front_text",
+                compound(vec![(
+                    "messages",
+                    Tag::List(vec![compound(vec![(
+                        "click_event",
+                        compound(vec![("action", s("run_command")), ("command", s("op x"))]),
+                    )])]),
+                )]),
+            ),
         ]);
         assert!(!safe_data("minecraft:oak_sign", &new));
-        let plain = compound(vec![("id", s("minecraft:sign")), ("front_text", compound(vec![("messages", Tag::List(vec![s("\"Welcome\"")]))]))]);
+        let plain = compound(vec![
+            ("id", s("minecraft:sign")),
+            ("front_text", compound(vec![("messages", Tag::List(vec![s("\"Welcome\"")]))])),
+        ]);
         assert!(safe_data("minecraft:oak_sign", &plain));
     }
 

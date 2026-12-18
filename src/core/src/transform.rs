@@ -297,7 +297,8 @@ mod tests {
         assert_eq!(rotate_state(&s, Rotation::Clockwise90).prop("facing"), Some("east"));
         assert_eq!(mirror_state(&s, Mirror::LeftRight).prop("facing"), Some("south"));
         assert_eq!(mirror_state(&s, Mirror::FrontBack).prop("facing"), Some("north"));
-        let f = st("minecraft:oak_fence", &[("north", "true"), ("east", "false"), ("south", "false"), ("west", "false")]);
+        let f =
+            st("minecraft:oak_fence", &[("north", "true"), ("east", "false"), ("south", "false"), ("west", "false")]);
         let r = rotate_state(&f, Rotation::Clockwise90);
         assert_eq!(r.prop("east"), Some("true"));
         assert_eq!(r.prop("north"), Some("false"));
@@ -311,7 +312,10 @@ mod tests {
         let sign = st("minecraft:oak_sign", &[("rotation", "0")]);
         assert_eq!(rotate_state(&sign, Rotation::Clockwise90).prop("rotation"), Some("4"));
         assert_eq!(mirror_state(&sign, Mirror::LeftRight).prop("rotation"), Some("8"));
-        assert_eq!(mirror_state(&st("minecraft:oak_sign", &[("rotation", "4")]), Mirror::FrontBack).prop("rotation"), Some("12"));
+        assert_eq!(
+            mirror_state(&st("minecraft:oak_sign", &[("rotation", "4")]), Mirror::FrontBack).prop("rotation"),
+            Some("12")
+        );
         let rail = st("minecraft:rail", &[("shape", "north_east")]);
         assert_eq!(rotate_state(&rail, Rotation::Clockwise90).prop("shape"), Some("south_east"));
         assert_eq!(rotate_state(&rail, Rotation::Clockwise180).prop("shape"), Some("south_west"));
