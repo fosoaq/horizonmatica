@@ -206,7 +206,8 @@ fn read_file_with(bytes: &[u8], max_unpacked: usize, skip_longs: bool) -> R<Tag>
     if bytes.starts_with(&[0x1f, 0x8b]) {
         use std::io::Read;
         // gzip ends with the unpacked size (mod 2^32): room for it at once, not by doubling.
-        let hint = bytes.len().checked_sub(4).map_or(0, |at| u32::from_le_bytes(bytes[at..].try_into().unwrap()) as usize);
+        let hint =
+            bytes.len().checked_sub(4).map_or(0, |at| u32::from_le_bytes(bytes[at..].try_into().unwrap()) as usize);
         let mut out = Vec::with_capacity(hint.min(max_unpacked));
         flate2::read::GzDecoder::new(bytes)
             .take(max_unpacked as u64 + 1)

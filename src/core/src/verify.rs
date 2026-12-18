@@ -50,7 +50,33 @@ impl Status {
 }
 
 /// Properties that don't count as a wrong state: they follow neighbours or time, not the build.
-const IGNORED_PROPS: &[&str] = &["waterlogged", "distance", "persistent", "age", "leaves", "moisture", "stage", "honey_level", "occupied", "open", "has_book", "has_record", "bites", "level", "eye", "in_wall", "locked", "signal_fire", "unstable", "drag", "berries", "short", "attached", "disarmed", "hatch"];
+const IGNORED_PROPS: &[&str] = &[
+    "waterlogged",
+    "distance",
+    "persistent",
+    "age",
+    "leaves",
+    "moisture",
+    "stage",
+    "honey_level",
+    "occupied",
+    "open",
+    "has_book",
+    "has_record",
+    "bites",
+    "level",
+    "eye",
+    "in_wall",
+    "locked",
+    "signal_fire",
+    "unstable",
+    "drag",
+    "berries",
+    "short",
+    "attached",
+    "disarmed",
+    "hatch",
+];
 
 /// Redstone's on/off: wrong only when asked for (`power`), and never in the printer's way.
 const POWER_PROPS: &[&str] = &["power", "powered", "triggered", "lit", "extended", "enabled"];
@@ -305,20 +331,34 @@ mod tests {
     #[test]
     fn placing_leaves_power_settings_and_chest_halves() {
         let want = st("minecraft:repeater", &[("delay", "3"), ("facing", "north"), ("powered", "true")]);
-        assert!(placement_ok(&want, &st("minecraft:repeater", &[("delay", "1"), ("facing", "north"), ("powered", "false")])));
-        assert!(!placement_ok(&want, &st("minecraft:repeater", &[("delay", "3"), ("facing", "south"), ("powered", "true")])));
+        assert!(placement_ok(
+            &want,
+            &st("minecraft:repeater", &[("delay", "1"), ("facing", "north"), ("powered", "false")])
+        ));
+        assert!(!placement_ok(
+            &want,
+            &st("minecraft:repeater", &[("delay", "3"), ("facing", "south"), ("powered", "true")])
+        ));
         let chest = st("minecraft:chest", &[("facing", "east"), ("type", "left")]);
         assert!(placement_ok(&chest, &st("minecraft:chest", &[("facing", "east"), ("type", "single")])));
-        assert!(!placement_ok(&chest, &st("minecraft:chest", &[("facing", "east"), ("type", "right")])), "joined the wrong chest");
+        assert!(
+            !placement_ok(&chest, &st("minecraft:chest", &[("facing", "east"), ("type", "right")])),
+            "joined the wrong chest"
+        );
         let single = st("minecraft:chest", &[("facing", "east"), ("type", "single")]);
-        assert!(!placement_ok(&single, &st("minecraft:chest", &[("facing", "east"), ("type", "left")])), "must stay single");
+        assert!(
+            !placement_ok(&single, &st("minecraft:chest", &[("facing", "east"), ("type", "left")])),
+            "must stay single"
+        );
         let slab = st("minecraft:oak_slab", &[("type", "double")]);
         assert!(!placement_ok(&slab, &st("minecraft:oak_slab", &[("type", "bottom")])), "a half isn't a double");
     }
 
     #[test]
     fn plants_at_any_stage() {
-        let bamboo = |age: &str, leaves: &str, stage: &str| st("minecraft:bamboo", &[("age", age), ("leaves", leaves), ("stage", stage)]);
+        let bamboo = |age: &str, leaves: &str, stage: &str| {
+            st("minecraft:bamboo", &[("age", age), ("leaves", leaves), ("stage", stage)])
+        };
         let shoot = st("minecraft:bamboo_sapling", &[]);
         for wanted in [bamboo("1", "large", "0"), bamboo("0", "none", "1"), bamboo("1", "small", "1")] {
             assert!(placement_ok(&wanted, &shoot), "a click on the ground gives a shoot");
@@ -350,10 +390,19 @@ mod tests {
 
     #[test]
     fn stacking_more_of_a_block() {
-        assert!(upgradable(&st("minecraft:oak_slab", &[("type", "double")]), &st("minecraft:oak_slab", &[("type", "bottom")])));
-        assert!(!upgradable(&st("minecraft:oak_slab", &[("type", "top")]), &st("minecraft:oak_slab", &[("type", "bottom")])));
+        assert!(upgradable(
+            &st("minecraft:oak_slab", &[("type", "double")]),
+            &st("minecraft:oak_slab", &[("type", "bottom")])
+        ));
+        assert!(!upgradable(
+            &st("minecraft:oak_slab", &[("type", "top")]),
+            &st("minecraft:oak_slab", &[("type", "bottom")])
+        ));
         assert!(upgradable(&st("minecraft:candle", &[("candles", "3")]), &st("minecraft:candle", &[("candles", "1")])));
-        assert!(!upgradable(&st("minecraft:candle", &[("candles", "1")]), &st("minecraft:candle", &[("candles", "3")])));
+        assert!(!upgradable(
+            &st("minecraft:candle", &[("candles", "1")]),
+            &st("minecraft:candle", &[("candles", "3")])
+        ));
     }
 
     #[test]

@@ -68,7 +68,12 @@ pub struct Placement {
 /// computed wide. `Err` when it reaches outside the positions a world can have
 /// ([`crate::area`]): every box a placement has fits, so sizes and positions inside it never
 /// overflow an `i32`.
-fn world_box(schematic: &Schematic, origin: [i32; 3], mirror: Mirror, rotation: Rotation) -> Result<([i32; 3], [i32; 3]), String> {
+fn world_box(
+    schematic: &Schematic,
+    origin: [i32; 3],
+    mirror: Mirror,
+    rotation: Rotation,
+) -> Result<([i32; 3], [i32; 3]), String> {
     let (lo, hi) = schematic.bounds();
     let mut wlo = [i64::MAX; 3];
     let mut whi = [i64::MIN; 3];
@@ -108,7 +113,13 @@ impl Placement {
     }
 
     /// Like [`new`](Self::new), already mirrored and turned.
-    pub fn placed(file_name: String, schematic: Schematic, origin: [i32; 3], rotation: Rotation, mirror: Mirror) -> Result<Self, String> {
+    pub fn placed(
+        file_name: String,
+        schematic: Schematic,
+        origin: [i32; 3],
+        rotation: Rotation,
+        mirror: Mirror,
+    ) -> Result<Self, String> {
         schematic.check_extent()?;
         let bounds = world_box(&schematic, origin, mirror, rotation)?;
         let mut p = Self { file_name, schematic, origin, rotation, mirror, palettes: Vec::new(), bounds, revision: 0 };
@@ -131,12 +142,7 @@ impl Placement {
             .schematic
             .regions
             .iter()
-            .map(|r| {
-                r.palette
-                    .iter()
-                    .map(|s| rotate_state(&mirror_state(s, self.mirror), self.rotation))
-                    .collect()
-            })
+            .map(|r| r.palette.iter().map(|s| rotate_state(&mirror_state(s, self.mirror), self.rotation)).collect())
             .collect();
         self.revision += 1;
     }
@@ -317,7 +323,14 @@ mod tests {
     fn origins_outside_the_world_are_refused() {
         use crate::area::{MAX_XZ, MAX_Y, MIN_XZ, MIN_Y};
         let s = line().schematic;
-        for o in [[i32::MAX, 64, 0], [i32::MIN, 64, 0], [0, i32::MAX, 0], [0, 64, i32::MIN], [MAX_XZ - 1, 64, 0], [0, MAX_Y + 1, 0]] {
+        for o in [
+            [i32::MAX, 64, 0],
+            [i32::MIN, 64, 0],
+            [0, i32::MAX, 0],
+            [0, 64, i32::MIN],
+            [MAX_XZ - 1, 64, 0],
+            [0, MAX_Y + 1, 0],
+        ] {
             assert!(Placement::new("line".into(), s.clone(), o).is_err(), "{o:?}");
         }
         // The last block may stand on the edge.

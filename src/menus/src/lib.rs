@@ -64,11 +64,22 @@ pub enum Unit {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
-    Toggle { default: bool },
+    Toggle {
+        default: bool,
+    },
     /// Stored as the value (the first of each pair), shown as the label.
-    Choice { options: Vec<(String, String)>, default: String },
+    Choice {
+        options: Vec<(String, String)>,
+        default: String,
+    },
     /// Clicks step up by `step` and wrap from `max` to `min` (Shift: down).
-    Number { min: f64, max: f64, step: f64, default: f64, unit: Unit },
+    Number {
+        min: f64,
+        max: f64,
+        step: f64,
+        default: f64,
+        unit: Unit,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,14 +93,23 @@ pub struct Setting {
 pub enum Entry {
     Setting(Setting),
     /// A row that opens another page.
-    Link { page: String, label: String },
+    Link {
+        page: String,
+        label: String,
+    },
     /// A row whose click the mod handles ([`Event::Action`]).
-    Action { id: String, label: String },
+    Action {
+        id: String,
+        label: String,
+    },
     /// A line of text; clicking it does nothing.
     Info(String),
     /// Rows the mod gives when the page is drawn: `(label, action id)`, an empty id for a
     /// line that does nothing. More than `per_page` are paged.
-    List { id: String, per_page: usize },
+    List {
+        id: String,
+        per_page: usize,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,7 +267,11 @@ impl Menu {
         let Some(Setting { control: Control::Number { min, max, default, .. }, .. }) = self.setting(key) else {
             return store.get(key).and_then(|v| v.parse().ok()).unwrap_or(0.0);
         };
-        store.get(key).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).map_or(*default, |v| v.clamp(*min, *max))
+        store
+            .get(key)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .map_or(*default, |v| v.clamp(*min, *max))
     }
 
     /// The stored value of a choice (one of its options' values).
@@ -466,10 +490,7 @@ mod tests {
         let store: HashMap<String, String> = HashMap::new();
         let mut nav = Nav::default();
         let rows = m.render(&mut nav, &store, &mut |_| Vec::new());
-        assert_eq!(
-            rows,
-            ["On: ON", "Mode: Beta", "Alpha: 50%", "Radius: 32 blocks", "Sub >", "Go", "Just text"]
-        );
+        assert_eq!(rows, ["On: ON", "Mode: Beta", "Alpha: 50%", "Radius: 32 blocks", "Sub >", "Go", "Just text"]);
         assert!(m.bool(&store, "on"));
         assert_eq!(m.choice(&store, "mode"), "b");
         assert_eq!(m.number(&store, "radius"), 32.0);

@@ -28,5 +28,7 @@ fn horizonmatica_world_drawn(world: &mut WorldDrawn<'_>) {
         },
         look: world.look,
     };
-    ::horizonmatica::render::world_drawn(&mut engine as *mut horizon_client_render::render_slots::WorldDrawn<'_> as *mut ());
+    ::horizonmatica::render::world_drawn(
+        &mut engine as *mut horizon_client_render::render_slots::WorldDrawn<'_> as *mut (),
+    );
 }

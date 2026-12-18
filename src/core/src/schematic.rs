@@ -18,16 +18,10 @@ impl BlockState {
         Self { name: "minecraft:air".into(), properties: BTreeMap::new() }
     }
     pub fn new(name: &str, props: &[(&str, &str)]) -> Self {
-        Self {
-            name: name.into(),
-            properties: props.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
-        }
+        Self { name: name.into(), properties: props.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() }
     }
     pub fn is_air(&self) -> bool {
-        matches!(
-            self.name.as_str(),
-            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
-        )
+        matches!(self.name.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
     }
     /// `structure_void` cells are skipped when placing, as Litematica does.
     pub fn is_void(&self) -> bool {
@@ -261,12 +255,7 @@ impl Region {
     }
 
     /// Builds a region in memory (tests).
-    pub fn from_fn(
-        name: &str,
-        position: [i32; 3],
-        size: [i32; 3],
-        mut f: impl FnMut([i32; 3]) -> BlockState,
-    ) -> Self {
+    pub fn from_fn(name: &str, position: [i32; 3], size: [i32; 3], mut f: impl FnMut([i32; 3]) -> BlockState) -> Self {
         let abs = size.map(i32::abs);
         let end = [0, 1, 2].map(|i| position[i] + if size[i] >= 0 { size[i] - 1 } else { size[i] + 1 });
         let min = [0, 1, 2].map(|i| position[i].min(end[i]));
@@ -400,8 +389,7 @@ impl Schematic {
                 _ => Vec::new(),
             };
             let bits = BitArray::bits_for(palette.len());
-            let blocks = BitArray::from_vec(longs, bits, volume)
-                .map_err(|e| format!("region {name}: {e}"))?;
+            let blocks = BitArray::from_vec(longs, bits, volume).map_err(|e| format!("region {name}: {e}"))?;
             let block_entities = r
                 .get("TileEntities")
                 .and_then(Tag::list)
@@ -462,13 +450,12 @@ impl Schematic {
                     ("Position".into(), v3(r.position)),
                     ("Size".into(), v3(r.raw_size)),
                     ("BlockStatePalette".into(), Tag::List(palette)),
-                    (
-                        "BlockStates".into(),
-                        Tag::LongArray(r.blocks.longs().iter().map(|&v| v as i64).collect()),
-                    ),
+                    ("BlockStates".into(), Tag::LongArray(r.blocks.longs().iter().map(|&v| v as i64).collect())),
                     (
                         "TileEntities".into(),
-                        Tag::List(r.block_entities.iter().filter_map(|(p, t)| crate::replace::tile_entity(*p, t)).collect()),
+                        Tag::List(
+                            r.block_entities.iter().filter_map(|(p, t)| crate::replace::tile_entity(*p, t)).collect(),
+                        ),
                     ),
                     ("Entities".into(), Tag::List(vec![])),
                     ("PendingBlockTicks".into(), Tag::List(vec![])),
@@ -567,7 +554,14 @@ mod tests {
     /// `sample()` written out, with its region's Position and Size replaced, read back.
     fn read_with(position: [i32; 3], size: [i32; 3]) -> Result<Schematic, String> {
         let mut root = crate::nbt::read_file_bytes(&sample().to_bytes(), MAX_UNPACKED).unwrap();
-        let xyz = |v: [i32; 3]| Tag::Compound([("x", v[0]), ("y", v[1]), ("z", v[2])].into_iter().map(|(k, v)| (k.to_string(), Tag::Int(v))).collect());
+        let xyz = |v: [i32; 3]| {
+            Tag::Compound(
+                [("x", v[0]), ("y", v[1]), ("z", v[2])]
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), Tag::Int(v)))
+                    .collect(),
+            )
+        };
         let Tag::Compound(top) = &mut root else { panic!() };
         let Some(Tag::Compound(regions)) = top.get_mut("Regions") else { panic!() };
         let Some(Tag::Compound(region)) = regions.get_mut("main") else { panic!() };
@@ -612,16 +606,28 @@ mod tests {
             for z in 0..6 {
                 for x in 0..7 {
                     let k = kind(x, y, z);
-                    let state = if k == 0 { BlockState::new("minecraft:cave_air", &[]) } else { BlockState::new(&format!("test:b{k}"), &[]) };
+                    let state = if k == 0 {
+                        BlockState::new("minecraft:cave_air", &[])
+                    } else {
+                        BlockState::new(&format!("test:b{k}"), &[])
+                    };
                     let i = b.intern(state);
                     b.set([x, y, z], i);
                 }
             }
         }
-        let air = (0..5).flat_map(|y| (0..6).flat_map(move |z| (0..7).map(move |x| (x, y, z)))).filter(|&(x, y, z)| kind(x, y, z) == 0).count() as u64;
+        let air = (0..5)
+            .flat_map(|y| (0..6).flat_map(move |z| (0..7).map(move |x| (x, y, z))))
+            .filter(|&(x, y, z)| kind(x, y, z) == 0)
+            .count() as u64;
         assert_eq!(b.non_air(), 7 * 5 * 6 - air);
         assert_eq!(b.states(), 40);
-        let s = Schematic { version: 7, data_version: 4000, metadata: Metadata::default(), regions: vec![b.finish("r", Vec::new())] };
+        let s = Schematic {
+            version: 7,
+            data_version: 4000,
+            metadata: Metadata::default(),
+            regions: vec![b.finish("r", Vec::new())],
+        };
         let back = Schematic::from_bytes(&s.to_bytes()).unwrap();
         let r = &back.regions[0];
         assert_eq!(r.size, size);

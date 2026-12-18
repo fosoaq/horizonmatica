@@ -14,7 +14,15 @@ pub fn items_for_state(state: &BlockState) -> u32 {
     let p = |k: &str| state.prop(k);
     let num = |k: &str| p(k).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
     match name {
-        "minecraft:piston_head" | "minecraft:moving_piston" | "minecraft:nether_portal" | "minecraft:end_portal" | "minecraft:end_gateway" | "minecraft:fire" | "minecraft:soul_fire" | "minecraft:bubble_column" | "minecraft:frosted_ice" => return 0,
+        "minecraft:piston_head"
+        | "minecraft:moving_piston"
+        | "minecraft:nether_portal"
+        | "minecraft:end_portal"
+        | "minecraft:end_gateway"
+        | "minecraft:fire"
+        | "minecraft:soul_fire"
+        | "minecraft:bubble_column"
+        | "minecraft:frosted_ice" => return 0,
         "minecraft:snow" => return num("layers"),
         "minecraft:sea_pickle" => return num("pickles"),
         "minecraft:turtle_egg" | "minecraft:sniffer_egg" => return num("eggs"),
@@ -37,10 +45,8 @@ pub fn items_for_state(state: &BlockState) -> u32 {
         return 0;
     }
     if matches!(name, "minecraft:glow_lichen" | "minecraft:sculk_vein" | "minecraft:resin_clump") {
-        let faces = ["north", "east", "south", "west", "up", "down"]
-            .iter()
-            .filter(|f| p(f) == Some("true"))
-            .count() as u32;
+        let faces =
+            ["north", "east", "south", "west", "up", "down"].iter().filter(|f| p(f) == Some("true")).count() as u32;
         return faces.max(1);
     }
     1
@@ -124,7 +130,15 @@ pub fn stacks(count: u64, stack: u64) -> String {
 pub fn table(list: &[Material], name: impl Fn(&str) -> String) -> String {
     let mut out = String::from("Item\tMissing\tTotal\tCarried\tTo fetch\tItem ID\r\n");
     for m in list {
-        out += &format!("{}\t{}\t{}\t{}\t{}\t{}\r\n", name(&m.item), m.missing, m.total, m.available, m.to_fetch(), m.item);
+        out += &format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\r\n",
+            name(&m.item),
+            m.missing,
+            m.total,
+            m.available,
+            m.to_fetch(),
+            m.item
+        );
     }
     out
 }
@@ -146,7 +160,10 @@ mod tests {
         assert_eq!(items_for_state(&st("minecraft:oak_stairs", &[("half", "top"), ("facing", "north")])), 1);
         assert_eq!(items_for_state(&st("minecraft:red_bed", &[("part", "head")])), 0);
         assert_eq!(items_for_state(&st("minecraft:white_candle", &[("candles", "3")])), 3);
-        assert_eq!(items_for_state(&st("minecraft:glow_lichen", &[("north", "true"), ("up", "true"), ("south", "false")])), 2);
+        assert_eq!(
+            items_for_state(&st("minecraft:glow_lichen", &[("north", "true"), ("up", "true"), ("south", "false")])),
+            2
+        );
         assert_eq!(items_for_state(&BlockState::air()), 0);
     }
 

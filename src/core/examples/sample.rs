@@ -15,18 +15,49 @@ fn main() {
             1 | 2 if edge => {
                 if z == 0 && x == 3 {
                     let half = if y == 1 { "lower" } else { "upper" };
-                    s("minecraft:oak_door", &[("facing", "north"), ("half", half), ("hinge", "left"), ("open", "false"), ("powered", "false")])
+                    s(
+                        "minecraft:oak_door",
+                        &[
+                            ("facing", "north"),
+                            ("half", half),
+                            ("hinge", "left"),
+                            ("open", "false"),
+                            ("powered", "false"),
+                        ],
+                    )
                 } else if (x == 0 || x == 6) && z == 3 && y == 2 {
-                    s("minecraft:glass_pane", &[("north", "true"), ("south", "true"), ("east", "false"), ("west", "false"), ("waterlogged", "false")])
+                    s(
+                        "minecraft:glass_pane",
+                        &[
+                            ("north", "true"),
+                            ("south", "true"),
+                            ("east", "false"),
+                            ("west", "false"),
+                            ("waterlogged", "false"),
+                        ],
+                    )
                 } else {
                     s("minecraft:oak_planks", &[])
                 }
             }
             1 if x == 1 && z == 5 => s("minecraft:furnace", &[("facing", "south"), ("lit", "false")]),
-            1 if x == 5 && z == 5 => s("minecraft:chest", &[("facing", "north"), ("type", "single"), ("waterlogged", "false")]),
+            1 if x == 5 && z == 5 => {
+                s("minecraft:chest", &[("facing", "north"), ("type", "single"), ("waterlogged", "false")])
+            }
             3 if edge => {
-                let facing = if z == 0 { "south" } else if z == 6 { "north" } else if x == 0 { "east" } else { "west" };
-                s("minecraft:oak_stairs", &[("facing", facing), ("half", "bottom"), ("shape", "straight"), ("waterlogged", "false")])
+                let facing = if z == 0 {
+                    "south"
+                } else if z == 6 {
+                    "north"
+                } else if x == 0 {
+                    "east"
+                } else {
+                    "west"
+                };
+                s(
+                    "minecraft:oak_stairs",
+                    &[("facing", facing), ("half", "bottom"), ("shape", "straight"), ("waterlogged", "false")],
+                )
             }
             3 => s("minecraft:oak_slab", &[("type", "bottom"), ("waterlogged", "false")]),
             4 if x == 3 && z == 3 => s("minecraft:lantern", &[("hanging", "false"), ("waterlogged", "false")]),

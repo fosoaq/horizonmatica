@@ -11,8 +11,8 @@
 //! The states come out in the file's own Minecraft version ([`Schematic::data_version`]); the
 //! game side brings them up to date with Horizon's data fixer.
 
-use crate::nbt::{self, Tag};
 use crate::bitarray::BitArray;
+use crate::nbt::{self, Tag};
 use crate::schematic::{BlockState, MAX_UNPACKED, MAX_VOLUME, Metadata, Region, Schematic, read_state, vec3};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
@@ -148,10 +148,7 @@ pub fn detect(root: &Tag) -> Option<Format> {
 fn dims(t: &Tag) -> Result<[i32; 3], String> {
     // Shorts in the file, but unsigned.
     let d = |k: &str| {
-        t.get(k)
-            .and_then(Tag::int)
-            .map(|v| if v < 0 { v + 65536 } else { v } as i32)
-            .ok_or_else(|| format!("no {k}"))
+        t.get(k).and_then(Tag::int).map(|v| if v < 0 { v + 65536 } else { v } as i32).ok_or_else(|| format!("no {k}"))
     };
     let size = [d("Width")?, d("Height")?, d("Length")?];
     check_volume(size)?;
@@ -300,12 +297,9 @@ fn structure(root: &Tag) -> Result<Schematic, String> {
     let file_palette = match root.get("palette").and_then(Tag::list) {
         Some(p) => p,
         // Shipwrecks and the like keep several palettes to pick from: the first one.
-        None => root
-            .get("palettes")
-            .and_then(Tag::list)
-            .and_then(|p| p.first())
-            .and_then(Tag::list)
-            .ok_or("no palette")?,
+        None => {
+            root.get("palettes").and_then(Tag::list).and_then(|p| p.first()).and_then(Tag::list).ok_or("no palette")?
+        }
     };
     let mut palette = Palette::new();
     let remap: Vec<u32> =
@@ -386,8 +380,22 @@ pub fn legacy_state(id: u32) -> BlockState {
 }
 
 const COLORS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
-    "purple", "blue", "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 fn recolor(name: &str, color: &str) -> String {
@@ -564,8 +572,10 @@ fn fix_legacy(size: [i32; 3], indices: &mut [u32], palette: &mut Palette) {
                         up.name = lower.name.clone();
                         change(i, up, s);
                     }
-                } else if matches!(s.name.as_str(), "minecraft:grass_block" | "minecraft:podzol" | "minecraft:mycelium") {
-                    let snowy = above.is_some_and(|a| matches!(a.name.as_str(), "minecraft:snow" | "minecraft:snow_block"));
+                } else if matches!(s.name.as_str(), "minecraft:grass_block" | "minecraft:podzol" | "minecraft:mycelium")
+                {
+                    let snowy =
+                        above.is_some_and(|a| matches!(a.name.as_str(), "minecraft:snow" | "minecraft:snow_block"));
                     let mut n = s.clone();
                     n.properties.insert("snowy".into(), snowy.to_string());
                     change(i, n, s);
@@ -718,10 +728,8 @@ mod tests {
         assert!(load(&nbt::write_gzip("Schematic", &sponge)).unwrap_err().contains("shorter"));
         // Structure: 1290^3 cells and one listed block.
         let state = compound(vec![("Name", Tag::String("minecraft:dirt".into()))]);
-        let block = compound(vec![
-            ("pos", Tag::List(vec![Tag::Int(0), Tag::Int(0), Tag::Int(0)])),
-            ("state", Tag::Int(0)),
-        ]);
+        let block =
+            compound(vec![("pos", Tag::List(vec![Tag::Int(0), Tag::Int(0), Tag::Int(0)])), ("state", Tag::Int(0))]);
         let structure = |n: i32| {
             compound(vec![
                 ("size", Tag::List(vec![Tag::Int(n), Tag::Int(n), Tag::Int(n)])),

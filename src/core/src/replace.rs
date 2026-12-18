@@ -91,7 +91,8 @@ impl Replacements {
     pub fn for_file(&self, schematic: &Schematic) -> Schematic {
         let mut out = schematic.clone();
         for (region, base) in out.regions.iter_mut().zip(&self.base) {
-            let keep: Vec<bool> = base.iter().zip(&region.palette).map(|(a, b)| entity_kind(&a.name) == entity_kind(&b.name)).collect();
+            let keep: Vec<bool> =
+                base.iter().zip(&region.palette).map(|(a, b)| entity_kind(&a.name) == entity_kind(&b.name)).collect();
             let mut data = std::mem::take(&mut region.block_entities);
             data.retain(|(p, _)| keep.get(region.palette_index(*p) as usize).copied().unwrap_or(false));
             region.block_entities = data;
@@ -218,7 +219,9 @@ mod tests {
             2 => BlockState::new("minecraft:spruce_planks", &[]),
             _ => BlockState::new("minecraft:oak_sign", &[("rotation", "3")]),
         });
-        let text = Tag::Compound([("id".to_string(), Tag::String("minecraft:sign".into())), ("text".to_string(), Tag::Int(7))].into());
+        let text = Tag::Compound(
+            [("id".to_string(), Tag::String("minecraft:sign".into())), ("text".to_string(), Tag::Int(7))].into(),
+        );
         region.block_entities.push(([3, 0, 0], text));
         Schematic { version: 7, data_version: 4000, metadata: Metadata::default(), regions: vec![region] }
     }
