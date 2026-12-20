@@ -5,10 +5,15 @@
 Lists the items the **selected** placement needs. Select another placement in the [Placement tab](Placement.md) to see
 its list.
 
+When only some layers are shown, the list, the corner list and the copy are for those layers: build a layer at a time
+and see what that layer takes.
+
 | Control | What it does | Command |
 |---|---|---|
 | **Copy** | Copies the list to the clipboard as a table | `/hm materials copy` |
 | **HUD list: ON/OFF** | The list in the corner while playing | `/hm materials [on\|off]`, key **J** |
+| **Layers: ...** | Steps through all, this layer, above, and below | Key **Home** |
+| **Layer down**, **Layer up** | Moves the shown layer | `/hm layer down\|up`, keys **Page Down**, **Page Up** |
 
 ## Highlighting blocks
 
@@ -41,7 +46,9 @@ copy has a header row and these columns: Item, Missing, Total, Carried, To fetch
 |---|---|
 | **Item** | The item, with its icon. Hover over a row for its full id and how many are still to fetch |
 | **Missing** | How many are still to be placed. Green at 0 |
-| **Total** | How many the whole placement needs |
+| **Total** | How many the placement needs, in the layers shown |
 | **Carried** | How many you have with you. Green once you have enough, orange until then |
 
-The line at the top shows the number of kinds of item and how many items are still to fetch.
+The line at the top shows the layers counted, the number of kinds of item and how many items are still to fetch.
+
+Blocks in chunks that aren't loaded can't be checked, so **Missing** doesn't count them: **Total** does.

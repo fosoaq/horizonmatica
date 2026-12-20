@@ -48,7 +48,8 @@ The buttons in this section and the next are greyed out while the placement is l
 
 ### Layers
 
-Layers limit what is drawn and printed. They apply to all placements, and locking doesn't affect them.
+Layers limit what is drawn, printed and listed in [Materials](Materials.md). They apply to all placements, and locking
+doesn't affect them.
 
 | Button | What it does | Command |
 |---|---|---|

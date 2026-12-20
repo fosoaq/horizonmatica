@@ -202,7 +202,7 @@ struct Scan {
     key: (u64, u64),
     index: u64,
     tally: Tally,
-    missing: BTreeMap<String, u64>,
+    levels: materials::Levels,
     unloaded: u64,
 }
 
@@ -353,6 +353,8 @@ struct State {
     tally_of: u64,
     tally: Option<Tally>,
     missing: BTreeMap<String, u64>,
+    /// The same result's items level by level, for the material list of the layers shown.
+    levels: materials::Levels,
     unloaded: u64,
     /// What the built sections show (placement, layers, display settings): another key builds
     /// them all again.
@@ -1409,6 +1411,7 @@ fn set_palettes(game: &Game<'_>, s: &mut State, palettes: Vec<Vec<BlockState>>) 
     s.scan = Scan::default();
     s.tally = None;
     s.missing.clear();
+    s.levels = materials::Levels::default();
     s.unloaded = 0;
     s.mesh_key = None;
     s.recent.clear();
@@ -1675,6 +1678,7 @@ fn reset_caches(s: &mut State) {
     s.scan = Scan::default();
     s.tally = None;
     s.missing.clear();
+    s.levels = materials::Levels::default();
     s.unloaded = 0;
     s.mesh_key = None;
     s.recent.clear();
@@ -3409,6 +3413,7 @@ fn scan_step(game: &Game<'_>) {
             if s.tally_of != key.0 {
                 s.tally = None;
                 s.missing.clear();
+                s.levels = materials::Levels::default();
                 s.unloaded = 0;
             }
         }
@@ -3421,32 +3426,37 @@ fn scan_step(game: &Game<'_>) {
             i += 1;
             let w = [lo[0] + x, lo[1] + y, lo[2] + z];
             if !loaded(game, w) {
-                if s.slots[sel].placement.wanted(w).is_some_and(|b| !b.is_air()) {
+                if let Some(wanted) = s.slots[sel].placement.wanted(w).filter(|b| !b.is_air()).cloned() {
                     s.scan.unloaded += 1;
+                    count_wanted(game, s, w[1], &wanted, false);
                 }
                 continue;
             }
             let Some((status, at, _)) = quick_status_in(game, s, sel, w) else { continue };
             let wanted = s.state_of(at).clone();
             s.scan.tally.add(status);
-            if matches!(status, Status::Missing | Status::WrongBlock) {
-                let per = u64::from(materials::items_for_state(&wanted));
-                if per > 0
-                    && let Some(item) = item_for(game, s, &wanted)
-                {
-                    *s.scan.missing.entry(item).or_insert(0) += per;
-                }
-            }
+            count_wanted(game, s, w[1], &wanted, matches!(status, Status::Missing | Status::WrongBlock));
         }
         s.scan.index = i;
         if i >= volume {
             let done = std::mem::replace(&mut s.scan, Scan { key, ..Scan::default() });
             s.tally_of = key.0;
             s.tally = Some(done.tally);
-            s.missing = done.missing;
+            s.missing = done.levels.sum(LayerMode::All).1;
+            s.levels = done.levels;
             s.unloaded = done.unloaded;
         }
     });
+}
+
+/// The items of one wanted cell, into the scan's count of its level.
+fn count_wanted(game: &Game<'_>, s: &mut State, y: i32, wanted: &BlockState, missing: bool) {
+    let per = u64::from(materials::items_for_state(wanted));
+    if per > 0
+        && let Some(item) = item_for(game, s, wanted)
+    {
+        s.scan.levels.add(y, &item, per, missing);
+    }
 }
 
 fn argb_to_vertex(argb: u32, shade: f32) -> u32 {
@@ -6380,16 +6390,31 @@ fn copy_materials(game: &mut Game<'_>) -> Result<Vec<String>, String> {
     use horizon_client::clipboard::Clipboard;
     let list = material_list(game);
     if list.is_empty() {
-        return Err("no schematic loaded, or it needs no items".into());
+        return Err("no schematic loaded, or it needs no items in the layers shown".into());
     }
     game.clipboard.set(&materials::table(&list, pretty_item));
-    Ok(vec![format!("Material list copied ({} kinds): paste it into a spreadsheet", list.len())])
+    let layers = with(|s| layers_shown(s)).map_or_else(String::new, |l| format!(", {l}"));
+    Ok(vec![format!("Material list copied ({} kinds{layers}): paste it into a spreadsheet", list.len())])
 }
 
+/// What the material list is limited to, unless every layer is shown.
+fn layers_shown(s: &State) -> Option<String> {
+    (s.layer != LayerMode::All).then(|| s.layer.describe())
+}
+
+/// The selected placement's items in the layers shown. The whole build's are known from the file;
+/// a part's are counted by the scan, so the list is empty until its first pass is done.
 fn material_list(game: &Game<'_>) -> Vec<Material> {
     let inv = inventory_counts(game);
     with(|s| {
         let Some(slot) = s.sel() else { return Vec::new() };
+        if s.layer != LayerMode::All {
+            if s.tally().is_none() {
+                return Vec::new();
+            }
+            let (totals, missing) = s.levels.sum(s.layer);
+            return materials::build_list(&totals, &missing, &inv);
+        }
         let missing = if s.tally().is_some() { s.missing.clone() } else { slot.totals.clone() };
         materials::build_list(&slot.totals, &missing, &inv)
     })
@@ -6493,10 +6518,14 @@ pub(super) fn hud(game: &Game<'_>, batch: &mut HudBatch, corners: &mut Corners) 
     if with(|s| s.settings.materials_hud) && game.native_corner_shown(Corner::TopRight) {
         let list = material_list(game);
         let rows: Vec<_> = list.iter().filter(|m| m.missing > 0).take(14).collect();
-        let title = if rows.is_empty() {
-            "Materials: nothing missing".to_string()
+        let (layers, counting) = with(|s| (layers_shown(s), s.sel().is_some() && s.tally().is_none()));
+        let of = layers.as_ref().map_or_else(String::new, |l| format!(", {l}"));
+        let title = if layers.is_some() && counting {
+            format!("Materials{of}: counting…")
+        } else if rows.is_empty() {
+            format!("Materials{of}: nothing missing")
         } else {
-            "Materials (missing / carried)".to_string()
+            format!("Materials{of} (missing / carried)")
         };
         let text = |m: &Material| format!("{}  {} / {}", short(&m.item), m.missing, m.available);
         let w = rows
@@ -7459,10 +7488,15 @@ fn tab_materials(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         act(game, &["materials", "copy"]);
     }
     let fetch: u64 = list.iter().map(|m| m.to_fetch()).sum();
-    let summary = if list.is_empty() {
-        "No schematic loaded, or it needs no items.".to_string()
-    } else {
-        format!("{} kinds, {} items still to fetch", list.len(), fetch)
+    let (layers, shown_layers, loaded, counting) =
+        with(|s| (s.layer.describe(), layers_shown(s), s.sel().is_some(), s.tally().is_none()));
+    let summary = match &shown_layers {
+        _ if !loaded => "No schematic loaded.".to_string(),
+        Some(l) if counting => format!("Counting {l}…"),
+        Some(l) if list.is_empty() => format!("Nothing is needed in {l}."),
+        Some(l) => format!("{} kinds in {l}, {fetch} to fetch", list.len()),
+        None if list.is_empty() => "The schematic needs no items.".to_string(),
+        None => format!("{} kinds, {fetch} items still to fetch", list.len()),
     };
     ui.text_fit(game, r[0], r[1] + 6.0, r[2] - bw - 140.0, &summary, 0xE0E0E0);
     // The highlights: what they mark, and a row of the list below picks one item.
@@ -7500,7 +7534,21 @@ fn tab_materials(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     if ui.button_tip(game, [r[0] + 226.0, r[1] + 24.0, r[2] - 226.0, 20.0], &shown, only.is_some(), &tip) {
         with(|s| s.highlight_item = None);
     }
-    let table = [r[0], r[1] + 48.0, r[2], r[3] - 48.0];
+    // The layers: the list is for those shown.
+    let third = ((r[2] - 8.0) / 3.0).floor();
+    let tip = ["The list and the overlay show these layers (Home)"];
+    if ui.button_tip(game, [r[0], r[1] + 48.0, third, 20.0], &format!("Layers: {layers}"), true, &tip) {
+        let next = next_layer_mode();
+        act(game, &["layer", next]);
+    }
+    if ui.button_tip(game, [r[0] + third + 4.0, r[1] + 48.0, third, 20.0], "Layer down", true, &["Page Down"]) {
+        act(game, &["layer", "down"]);
+    }
+    let up = [r[0] + 2.0 * (third + 4.0), r[1] + 48.0, r[2] - 2.0 * (third + 4.0), 20.0];
+    if ui.button_tip(game, up, "Layer up", true, &["Page Up"]) {
+        act(game, &["layer", "up"]);
+    }
+    let table = [r[0], r[1] + 72.0, r[2], r[3] - 72.0];
     let cols = [table[0] + table[2] - 150.0, table[0] + table[2] - 90.0, table[0] + table[2] - 12.0];
     ui.text(game, table[0] + 24.0, table[1], "Item", 0xFFFFFF);
     ui.text_right(game, cols[0], table[1], "Missing", 0xFFFFFF);
