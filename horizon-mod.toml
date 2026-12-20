@@ -1,6 +1,6 @@
 id = "horizonmatica"
 name = "Horizonmatica"
-version = "0.7.4"
+version = "0.7.5"
 description = "Litematica for Horizon: load .litematic schematics, see them as ghost blocks, check what is built, list the materials and print them block by block."
 authors = ["fosoaq", "keksi2k"]
 license = "MIT"
@@ -12,10 +12,11 @@ side = "client"
 capabilities = ["registries"]
 
 # Horizonmatica reads and drives the game's internals (its world, chat tree, Debug Options
-# screen): it builds only on the Mors fork commit Mors itself is pinned to.
+# screen), so plain Horizon builds it only on the exact Nightly pinned here (7ec3f5b is Nightly
+# 2026-12-13). Mors' launcher moves the pin to its own build by itself.
 [native]
 game = "26.3"
-horizon = "05803432d913ecc4ead1e34253d981c9b0663db6"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 # The logic: schematics, placement, verifier, overlay, printer, commands, HUD.
