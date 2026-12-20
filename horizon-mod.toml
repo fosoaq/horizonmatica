@@ -1,6 +1,6 @@
 id = "horizonmatica"
 name = "Horizonmatica"
-version = "0.7.5"
+version = "0.8.0"
 description = "Litematica for Horizon: load .litematic schematics, see them as ghost blocks, check what is built, list the materials and print them block by block."
 authors = ["fosoaq", "keksi2k"]
 license = "MIT"

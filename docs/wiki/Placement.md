@@ -87,6 +87,10 @@ does nothing. Outside the placements, and where the schematic wants air, blocks 
 chest to take blocks from can stand right beside the build or inside its empty space. The HUD shows **Easy place ON**, and why a block can't go in right now, such as a stair that
 would face the wrong way from where you stand, or a ghost block with no real block next to it.
 
+With the printer's [style](Printer.md#two-styles) set to **Legit** (default), easy place adds no look of its own: the
+block goes where your crosshair's click puts it, so look at the face it goes against, from the side that gives it the
+right direction. **Easy air place** works only in the Instant style.
+
 | Control | Default | What it does | Command |
 |---|---|---|---|
 | **Easy place** | Off | On or off | `/hm easyplace [on\|off]` |

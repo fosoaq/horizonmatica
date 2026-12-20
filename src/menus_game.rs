@@ -19,7 +19,7 @@ use horizon_client::text::Text;
 use horizon_client::ui::{self, EditBox};
 // Re-exported for the mod; a mod uses some of them.
 #[allow(unused_imports)]
-pub(crate) use ::horizonmatica::menus::{Control, Entry, Event, Menu, Nav, Setting, Store};
+pub(crate) use ::horizonmatica::menus::{Control, Entry, Event, Menu, Nav, PageBuilder, Setting, Store};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::ControlFlow;
