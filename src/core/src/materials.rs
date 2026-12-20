@@ -1,5 +1,6 @@
 //! The material list: how many of which item a schematic needs (`MaterialListUtils`).
 
+use crate::placement::LayerMode;
 use crate::schematic::BlockState;
 use std::collections::BTreeMap;
 
@@ -89,6 +90,43 @@ impl Material {
     }
 }
 
+/// Items counted level by level (world y), so that the list for any layers is a sum of them.
+#[derive(Clone, Debug, Default)]
+pub struct Levels {
+    /// Per y: item → (total, missing).
+    levels: BTreeMap<i32, BTreeMap<String, (u64, u64)>>,
+}
+
+impl Levels {
+    /// `n` of `item` wanted at height `y`, `missing` when they aren't there.
+    pub fn add(&mut self, y: i32, item: &str, n: u64, missing: bool) {
+        let level = self.levels.entry(y).or_default();
+        let count = match level.get_mut(item) {
+            Some(count) => count,
+            None => level.entry(item.to_string()).or_default(),
+        };
+        count.0 += n;
+        if missing {
+            count.1 += n;
+        }
+    }
+
+    /// The totals and the missing counts of the layers shown, as [`build_list`] takes them.
+    pub fn sum(&self, layers: LayerMode) -> (BTreeMap<String, u64>, BTreeMap<String, u64>) {
+        let mut sum: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        for (_, level) in self.levels.iter().filter(|(y, _)| layers.contains(**y)) {
+            for (item, &(total, missing)) in level {
+                let count = sum.entry(item).or_default();
+                count.0 += total;
+                count.1 += missing;
+            }
+        }
+        let totals = sum.iter().map(|(item, count)| (item.to_string(), count.0)).collect();
+        let missing = sum.iter().map(|(item, count)| (item.to_string(), count.1)).collect();
+        (totals, missing)
+    }
+}
+
 /// Builds the list from (item, count total, count missing) triples and the inventory's counts.
 pub fn build_list(
     totals: &BTreeMap<String, u64>,
@@ -146,6 +184,28 @@ pub fn table(list: &[Material], name: impl Fn(&str) -> String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_of_the_layers_shown() {
+        let mut levels = Levels::default();
+        levels.add(64, "minecraft:stone", 3, true);
+        levels.add(64, "minecraft:stone", 1, false);
+        levels.add(65, "minecraft:stone", 2, true);
+        levels.add(66, "minecraft:glass", 5, false);
+        let of = |layers| levels.sum(layers);
+        let map = |rows: &[(&str, u64)]| rows.iter().map(|&(k, n)| (k.to_string(), n)).collect::<BTreeMap<_, _>>();
+        assert_eq!(of(LayerMode::Single(64)), (map(&[("minecraft:stone", 4)]), map(&[("minecraft:stone", 3)])));
+        assert_eq!(
+            of(LayerMode::Above(65)),
+            (
+                map(&[("minecraft:glass", 5), ("minecraft:stone", 2)]),
+                map(&[("minecraft:glass", 0), ("minecraft:stone", 2)])
+            )
+        );
+        assert_eq!(of(LayerMode::Range(65, 64)).0, map(&[("minecraft:stone", 6)]));
+        assert_eq!(of(LayerMode::All).1, map(&[("minecraft:glass", 0), ("minecraft:stone", 5)]));
+        assert!(of(LayerMode::Single(70)).0.is_empty());
+    }
 
     #[test]
     fn special_counts() {

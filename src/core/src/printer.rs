@@ -13,13 +13,23 @@ pub struct PrinterSettings {
     pub retry_ticks: u64,
     /// Also replace wrong blocks? (No: the printer only places into missing spots.)
     pub only_layer: bool,
-    /// Click the empty spot itself when no neighbour can be clicked ("air place").
+    /// Click the empty spot itself when no neighbour can be clicked ("air place"). Only the
+    /// instant style can: a player's crosshair is never on air.
     pub air_place: bool,
+    /// The legit style's hand and pace.
+    pub human: crate::human::Human,
 }
 
 impl Default for PrinterSettings {
     fn default() -> Self {
-        Self { interval: 2, reach: 4.5, retry_ticks: 20, only_layer: true, air_place: false }
+        Self {
+            interval: crate::human::Human::CALM_INTERVAL,
+            reach: 4.5,
+            retry_ticks: 20,
+            only_layer: true,
+            air_place: false,
+            human: crate::human::Human::CALM,
+        }
     }
 }
 

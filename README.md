@@ -87,8 +87,12 @@ upgraded by Horizon's data fixer).
   structure block (an item carrying their data) and `\u` escapes are cut out. The mod says how many blocks were
   left without data.
 
-⚠️ The printer and easy place may break other servers' rules and get caught by an anticheat (especially the
-*air place* options). The printer stays off until turned on (`K` or `/hm printer on`).
+The printer's default **Legit** style builds as a person does: the view turns smoothly, the game's own use button is
+pressed on what the crosshair is on, the pace varies and it gives way to your mouse. Settings:
+[Printer](docs/wiki/Printer.md).
+
+⚠️ The printer and easy place may still break other servers' rules; the *Instant* style and *air place* are easy
+for an anticheat to catch. The printer stays off until turned on (`K` or `/hm printer on`).
 
 ## Differences from the original
 

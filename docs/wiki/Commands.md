@@ -83,10 +83,13 @@ The chat completes the commands: type `/hm ` and it offers the subcommands, narr
 | Command | Effect | In the menu |
 |---|---|---|
 | `/hm printer [on\|off]` | Starts or stops the printer | [Printer](Printer.md): **Printer** |
-| `/hm printer speed <ticks>` | One block every 1 to 20 ticks | Printer: **One block every** |
+| `/hm printer style legit\|instant` | Builds as a player does, or with one-tick looks | Printer: **Style** |
+| `/hm printer look camera\|hidden` | Turns your camera, or only the head others see | Printer: **Turns** |
+| `/hm printer preset calm\|brisk` | Sets the pace settings at once | Printer: **Preset** |
+| `/hm printer speed <ticks>` | Ticks between blocks, 1 to 20 | Printer: **Block every** |
 | `/hm printer reach <blocks>` | Reach, from 1 to 6 blocks | Printer: **Reach** |
-| `/hm printer air [on\|off]` | Placing without a neighbouring block | Printer: **Air place** |
-| `/hm printer inventory [on\|off]` | Taking blocks from the whole inventory, not only the hotbar | Printer: **Take blocks from the inventory** |
+| `/hm printer air [on\|off]` | Placing without a neighbouring block | Printer: **Air place (Instant)** |
+| `/hm printer inventory [on\|off]` | Taking blocks from the whole inventory, not only the hotbar | Printer: **Uses the inventory** |
 
 ## Easy place
 

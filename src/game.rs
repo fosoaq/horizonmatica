@@ -13,6 +13,7 @@ use super::horizonmatica_bridge as bridge;
 use super::horizonmatica_menus as menus;
 use crate::game::horizonmatica_compat::Compat as _;
 use ::horizonmatica::core::formats::Format;
+use ::horizonmatica::core::human::{self, Crouch, Look, Order, Pacer, Rng, Style, Turn};
 use ::horizonmatica::core::materials::{self, Material};
 use ::horizonmatica::core::printer::{self, PrinterSettings, Recent, Stuck};
 use ::horizonmatica::core::replace::{self, Replacements};
@@ -176,7 +177,7 @@ impl Default for Settings {
             hud: true,
             materials_hud: false,
             printer_on: false,
-            printer: PrinterSettings { interval: 3, ..PrinterSettings::default() },
+            printer: PrinterSettings::default(),
             power: true,
             tool: true,
             tool_item: "minecraft:stick".into(),
@@ -201,7 +202,7 @@ struct Scan {
     key: (u64, u64),
     index: u64,
     tally: Tally,
-    missing: BTreeMap<String, u64>,
+    levels: materials::Levels,
     unloaded: u64,
 }
 
@@ -288,6 +289,12 @@ struct State {
     world_key: Option<String>,
     /// Where the player is in the menu.
     nav: menus::Nav,
+    /// The printer tab's settings as drawn last, in pixels.
+    printer_rows_height: f32,
+    /// The legit printer's hand.
+    hands: Hands,
+    /// The last click was the hidden look's: its forced target is dropped next tick.
+    forced_click: bool,
     /// The tick the printer last used each hotbar slot (creative picks reuse the oldest).
     hotbar_used: [u64; 9],
     /// The menu screen: its tab, the file picked on Load, the files listed and what is known of
@@ -346,6 +353,8 @@ struct State {
     tally_of: u64,
     tally: Option<Tally>,
     missing: BTreeMap<String, u64>,
+    /// The same result's items level by level, for the material list of the layers shown.
+    levels: materials::Levels,
     unloaded: u64,
     /// What the built sections show (placement, layers, display settings): another key builds
     /// them all again.
@@ -520,17 +529,40 @@ fn menu() -> &'static menus::Menu {
             })
             .page("printer", "Printer (auto-build)", |p| {
                 p.list("printer", 4);
-                p.number(
-                    "printer_interval",
-                    "One block every",
-                    f64::from(d.printer.interval),
-                    (1.0, 20.0, 1.0),
-                    0,
-                    " ticks",
-                );
+                let h = d.printer.human;
+                p.choice("printer_style", "Style", &[("legit", "Legit"), ("instant", "Instant")], "legit");
+                p.choice("printer_look", "Turns", &[("camera", "Camera"), ("hidden", "Hidden")], "camera");
+                p.action("preset_calm", "Preset: calm");
+                p.action("preset_brisk", "Preset: brisk");
+                let ticks = |p: &mut menus::PageBuilder<'_>,
+                             key: &str,
+                             label: &str,
+                             default: u32,
+                             min: f64,
+                             max: f64,
+                             step: f64| {
+                    p.number(key, label, f64::from(default), (min, max, step), 0, " ticks");
+                };
+                ticks(p, "printer_interval", "Block every", d.printer.interval, 1.0, 20.0, 1.0);
+                ticks(p, "printer_jitter", "Varies by", h.jitter, 0.0, 8.0, 1.0);
+                p.number("printer_turn", "Turn speed", f64::from(h.turn_speed), (90.0, 1080.0, 30.0), 0, " deg/s");
+                p.number("printer_cone", "Builds within", f64::from(h.cone), (60.0, 360.0, 20.0), 0, " deg");
+                ticks(p, "printer_switch", "Slot change", h.switch_delay, 0.0, 20.0, 1.0);
+                ticks(p, "printer_fetch", "Inventory", h.inventory_delay, 0.0, 60.0, 2.0);
+                p.number("printer_rest_every", "Rest every", f64::from(h.rest_every), (0.0, 200.0, 10.0), 0, " blocks");
+                ticks(p, "printer_rest", "Rest for", h.rest_ticks, 10.0, 200.0, 10.0);
+                ticks(p, "printer_mouse_pause", "After your input", h.mouse_pause, 0.0, 100.0, 5.0);
                 p.number("printer_reach", "Reach", d.printer.reach, (1.0, 6.0, 0.5), 1, " blocks");
-                p.toggle("air_place", "Air place (no neighbour needed)", d.printer.air_place);
-                p.toggle("printer_inventory", "Take blocks from the inventory", d.printer_inventory);
+                p.choice(
+                    "printer_crouch",
+                    "Crouch",
+                    &[("never", "Never"), ("edges", "At edges"), ("always", "Always")],
+                    "edges",
+                );
+                p.choice("printer_order", "Order", &[("rows", "In rows"), ("nearest", "Nearest")], "rows");
+                p.toggle("printer_walk", "Builds while walking", h.while_moving);
+                p.toggle("printer_inventory", "Uses the inventory", d.printer_inventory);
+                p.toggle("air_place", "Air place (Instant)", d.printer.air_place);
             })
             .page("easy_place", "Easy place", |p| {
                 p.toggle("easy_place", "Easy place", d.easy_place);
@@ -587,6 +619,7 @@ fn load_settings(game: &Game<'_>, s: &mut State) {
     let m = menu();
     let st = &menus::GameStore { game, id: ID };
     let d = Settings::default();
+    let legacy = menus::stored(game, ID, "printer_style").is_none();
     s.settings = Settings {
         render: m.bool(st, "render"),
         through: m.bool(st, "through"),
@@ -609,9 +642,29 @@ fn load_settings(game: &Game<'_>, s: &mut State) {
         // A session's switch: settings are read again after every menu click.
         printer_on: s.settings.printer_on,
         printer: PrinterSettings {
-            interval: m.number(st, "printer_interval") as u32,
+            // Settings from before the legit style keep nothing of the old pace.
+            interval: if legacy { d.printer.interval } else { m.number(st, "printer_interval") as u32 },
             reach: m.number(st, "printer_reach"),
             air_place: m.bool(st, "air_place"),
+            human: human::Human {
+                style: if m.choice(st, "printer_style") == "instant" { Style::Instant } else { Style::Legit },
+                look: if m.choice(st, "printer_look") == "hidden" { Look::Hidden } else { Look::Camera },
+                jitter: m.number(st, "printer_jitter") as u32,
+                turn_speed: m.number(st, "printer_turn") as u32,
+                switch_delay: m.number(st, "printer_switch") as u32,
+                inventory_delay: m.number(st, "printer_fetch") as u32,
+                rest_every: m.number(st, "printer_rest_every") as u32,
+                rest_ticks: m.number(st, "printer_rest") as u32,
+                cone: m.number(st, "printer_cone") as u32,
+                while_moving: m.bool(st, "printer_walk"),
+                mouse_pause: m.number(st, "printer_mouse_pause") as u32,
+                crouch: match m.choice(st, "printer_crouch").as_str() {
+                    "never" => Crouch::Never,
+                    "always" => Crouch::Always,
+                    _ => Crouch::Edges,
+                },
+                order: if m.choice(st, "printer_order") == "nearest" { Order::Nearest } else { Order::Rows },
+            },
             ..d.printer
         },
         power: m.bool(st, "power"),
@@ -634,6 +687,9 @@ fn load_settings(game: &Game<'_>, s: &mut State) {
             .and_then(|v| v.trim().parse::<u32>().ok())
             .map_or(d.paste_speed, |v| v.clamp(1, 1000)),
     };
+    if legacy {
+        save_settings(game, &s.settings);
+    }
 }
 
 /// The face limit's choices in the menu (`/hm faces` takes any number).
@@ -712,6 +768,28 @@ fn save_settings(game: &Game<'_>, s: &Settings) {
     set("printer_interval", s.printer.interval.to_string());
     set("printer_reach", s.printer.reach.to_string());
     set("air_place", s.printer.air_place.to_string());
+    let h = s.printer.human;
+    set("printer_style", if h.style == Style::Instant { "instant" } else { "legit" }.into());
+    set("printer_look", if h.look == Look::Hidden { "hidden" } else { "camera" }.into());
+    set("printer_jitter", h.jitter.to_string());
+    set("printer_turn", h.turn_speed.to_string());
+    set("printer_switch", h.switch_delay.to_string());
+    set("printer_fetch", h.inventory_delay.to_string());
+    set("printer_rest_every", h.rest_every.to_string());
+    set("printer_rest", h.rest_ticks.to_string());
+    set("printer_cone", h.cone.to_string());
+    set("printer_walk", h.while_moving.to_string());
+    set("printer_mouse_pause", h.mouse_pause.to_string());
+    set(
+        "printer_crouch",
+        match h.crouch {
+            Crouch::Never => "never",
+            Crouch::Edges => "edges",
+            Crouch::Always => "always",
+        }
+        .into(),
+    );
+    set("printer_order", if h.order == Order::Nearest { "nearest" } else { "rows" }.into());
     set("power", s.power.to_string());
     set("tool", s.tool.to_string());
     set("tool_item", s.tool_item.clone());
@@ -999,6 +1077,8 @@ fn menu_action(game: &mut Game<'_>, action: &str) {
         "select_next" => run(game, &["select", "next"]),
         "show_toggle" => run(game, &["show", "toggle"]),
         "printer_toggle" | "toggle_printer" => run(game, &["printer"]),
+        "preset_calm" => run(game, &["printer", "preset", "calm"]),
+        "preset_brisk" => run(game, &["printer", "preset", "brisk"]),
         "toggle_render" => run(game, &["render"]),
         "layer_up" => run(game, &["layer", "up"]),
         "layer_down" => run(game, &["layer", "down"]),
@@ -1331,6 +1411,7 @@ fn set_palettes(game: &Game<'_>, s: &mut State, palettes: Vec<Vec<BlockState>>) 
     s.scan = Scan::default();
     s.tally = None;
     s.missing.clear();
+    s.levels = materials::Levels::default();
     s.unloaded = 0;
     s.mesh_key = None;
     s.recent.clear();
@@ -1597,6 +1678,7 @@ fn reset_caches(s: &mut State) {
     s.scan = Scan::default();
     s.tally = None;
     s.missing.clear();
+    s.levels = materials::Levels::default();
     s.unloaded = 0;
     s.mesh_key = None;
     s.recent.clear();
@@ -2051,7 +2133,7 @@ const WORDS: &[(&str, &[&str], Option<&str>)] = &[
     ("info", &[], None),
     ("materials", &["on", "off", "copy"], None),
     ("replace", &["undo", "reset"], Some("from to")),
-    ("printer", &["on", "off", "speed", "reach", "air", "inventory"], None),
+    ("printer", &["on", "off", "style", "look", "preset", "speed", "reach", "air", "inventory"], None),
     ("easyplace", &["on", "off", "every", "air"], None),
     ("paste", &["replace", "cancel", "status", "speed"], None),
     ("folder", &[], None),
@@ -2064,6 +2146,9 @@ const SUBWORDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("layer", "above", &[], Some("y")),
     ("layer", "below", &[], Some("y")),
     ("layer", "range", &[], Some("a b")),
+    ("printer", "style", &["legit", "instant"], None),
+    ("printer", "look", &["camera", "hidden"], None),
+    ("printer", "preset", &["calm", "brisk"], None),
     ("printer", "speed", &[], Some("ticks")),
     ("printer", "reach", &[], Some("blocks")),
     ("printer", "air", &["on", "off"], None),
@@ -2174,7 +2259,8 @@ const HELP: &[&str] = &[
     "/horizonmatica render on|off | through on|off | mode ghost|boxes | verify | materials [on|off] | materials copy",
     "/horizonmatica radius <blocks>|view | faces <n>|none | fluids on|off",
     "/horizonmatica highlight missing|wrong [on|off] | highlight item <item>|all | highlight off",
-    "/horizonmatica printer on|off | air on|off | speed <ticks> | reach <blocks>",
+    "/horizonmatica printer on|off | style legit|instant | look camera|hidden | preset calm|brisk",
+    "/horizonmatica printer speed <ticks> | reach <blocks> | air on|off | inventory on|off",
     "/horizonmatica easyplace on|off | easyplace every <ticks> | easyplace air on|off: hold right click to place the block the schematic wants",
     "/horizonmatica paste [replace] | paste cancel | status | speed <n>: put the placement into the world with /fill and /setblock (needs the permission for commands; replace: air clears too)",
     "/horizonmatica replace <block> <block> | replace undo | reset | save <name> [overwrite]: other blocks in the loaded schematic",
@@ -2784,6 +2870,28 @@ fn run(game: &mut Game<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                             if st.printer_inventory { "the whole inventory" } else { "the hotbar only" }
                         )
                     }
+                    Some("style") => {
+                        st.printer.human.style = match rest.get(1).copied() {
+                            Some("legit") => Style::Legit,
+                            Some("instant") => Style::Instant,
+                            _ => return Err("style: legit or instant".into()),
+                        };
+                        format!("Printer style: {}", rest[1])
+                    }
+                    Some("look") => {
+                        st.printer.human.look = match rest.get(1).copied() {
+                            Some("camera") => Look::Camera,
+                            Some("hidden") => Look::Hidden,
+                            _ => return Err("look: camera or hidden".into()),
+                        };
+                        format!("Printer turns: {}", rest[1])
+                    }
+                    Some("preset") => {
+                        let name = rest.get(1).copied().unwrap_or_default();
+                        let (interval, preset) = st.printer.human.preset(name).ok_or("preset: calm or brisk")?;
+                        (st.printer.interval, st.printer.human) = (interval, preset);
+                        format!("Printer preset: {name}")
+                    }
                     v => {
                         st.printer_on = on_off(v.as_ref(), st.printer_on)?;
                         s.recent.clear();
@@ -3272,6 +3380,9 @@ pub(super) fn tick(game: &mut Game<'_>) {
 /// gets the current draw options (they need no new geometry).
 pub(super) fn frame(game: &mut Game<'_>) {
     let active = game.player.is_some() && game.native_on(ID);
+    if active {
+        turn_camera(game);
+    }
     with(|s| {
         if !active {
             if !s.mesh.built.is_empty() || s.mesh_key.is_some() {
@@ -3302,6 +3413,7 @@ fn scan_step(game: &Game<'_>) {
             if s.tally_of != key.0 {
                 s.tally = None;
                 s.missing.clear();
+                s.levels = materials::Levels::default();
                 s.unloaded = 0;
             }
         }
@@ -3314,32 +3426,37 @@ fn scan_step(game: &Game<'_>) {
             i += 1;
             let w = [lo[0] + x, lo[1] + y, lo[2] + z];
             if !loaded(game, w) {
-                if s.slots[sel].placement.wanted(w).is_some_and(|b| !b.is_air()) {
+                if let Some(wanted) = s.slots[sel].placement.wanted(w).filter(|b| !b.is_air()).cloned() {
                     s.scan.unloaded += 1;
+                    count_wanted(game, s, w[1], &wanted, false);
                 }
                 continue;
             }
             let Some((status, at, _)) = quick_status_in(game, s, sel, w) else { continue };
             let wanted = s.state_of(at).clone();
             s.scan.tally.add(status);
-            if matches!(status, Status::Missing | Status::WrongBlock) {
-                let per = u64::from(materials::items_for_state(&wanted));
-                if per > 0
-                    && let Some(item) = item_for(game, s, &wanted)
-                {
-                    *s.scan.missing.entry(item).or_insert(0) += per;
-                }
-            }
+            count_wanted(game, s, w[1], &wanted, matches!(status, Status::Missing | Status::WrongBlock));
         }
         s.scan.index = i;
         if i >= volume {
             let done = std::mem::replace(&mut s.scan, Scan { key, ..Scan::default() });
             s.tally_of = key.0;
             s.tally = Some(done.tally);
-            s.missing = done.missing;
+            s.missing = done.levels.sum(LayerMode::All).1;
+            s.levels = done.levels;
             s.unloaded = done.unloaded;
         }
     });
+}
+
+/// The items of one wanted cell, into the scan's count of its level.
+fn count_wanted(game: &Game<'_>, s: &mut State, y: i32, wanted: &BlockState, missing: bool) {
+    let per = u64::from(materials::items_for_state(wanted));
+    if per > 0
+        && let Some(item) = item_for(game, s, wanted)
+    {
+        s.scan.levels.add(y, &item, per, missing);
+    }
 }
 
 fn argb_to_vertex(argb: u32, shade: f32) -> u32 {
@@ -4146,21 +4263,21 @@ struct Click {
     sneak: bool,
 }
 
-fn printer_step(game: &mut Game<'_>) {
+/// A block the printer has to see to: redstone's order, whether only air place reaches it, its
+/// height, whether the hand holds something else, its place in the order of the search, where, what
+/// is wanted and what to do.
+type Todo = (u8, bool, i32, bool, usize, [i32; 3], BlockState, Job);
+
+/// What there is to do in reach, and why some of it waits.
+fn print_jobs(
+    game: &mut Game<'_>,
+    eye: [f64; 3],
+    reach: f64,
+    settings: PrinterSettings,
+    air_place: bool,
+    sneak: bool,
+) -> (Vec<Todo>, String) {
     let now = game.ticks;
-    // On a server, the click went out last tick: give it the player's real look back.
-    if with(|s| std::mem::take(&mut s.server_look)) {
-        game.forced_hit = None;
-        let (yaw, pitch) = (game.yaw, game.pitch);
-        send_look(game, yaw, pitch);
-    }
-    let (on, settings) =
-        with(|s| (s.settings.printer_on && s.slots.iter().any(|x| x.shown) && !s.moving, s.settings.printer));
-    if !on || !game.native_playing() || now < with(|s| s.next_print) {
-        return;
-    }
-    let Some(eye) = game.eye_position() else { return };
-    let reach = settings.reach.min(game.reach());
     let layer = with(|s| s.layer);
     let feet = [eye[0].floor() as i32, (eye[1] - 1.62).floor() as i32, eye[2].floor() as i32];
 
@@ -4229,12 +4346,12 @@ fn printer_step(game: &mut Game<'_>) {
                 }
                 // No real block with a face in view: without air place it can only wait for one,
                 // so it costs no more than this look.
-                needs_air = !has_support(game, eye, reach, p, &wanted);
-                if needs_air && !settings.air_place {
+                needs_air = !has_support(game, eye, reach, p, &wanted, sneak);
+                if needs_air && !air_place {
                     unsupported += 1;
                     if pillar.is_none()
                         && let Some(axis) = wanted.prop("axis")
-                        && has_support(game, eye, reach, p, &BlockState::air())
+                        && has_support(game, eye, reach, p, &BlockState::air(), sneak)
                     {
                         pillar = Some(format!(
                             "{} at {} {} {} only goes against a block on its {axis} side, with that face in view",
@@ -4290,6 +4407,19 @@ fn printer_step(game: &mut Game<'_>) {
             String::new()
         }
     });
+    (jobs, note)
+}
+
+/// The instant style: the click carries its own look for one tick, the camera never moves.
+fn instant_step(game: &mut Game<'_>, settings: PrinterSettings) {
+    let now = game.ticks;
+    if now < with(|s| s.next_print) {
+        return;
+    }
+    let Some(eye) = game.eye_position() else { return };
+    let reach = settings.reach.min(game.reach());
+    let sneak = game.remote.is_none();
+    let (jobs, mut note) = print_jobs(game, eye, reach, settings, settings.air_place, sneak);
     let deadline = std::time::Instant::now() + PRINT_BUDGET;
     for (.., p, wanted, job) in jobs {
         if std::time::Instant::now() > deadline {
@@ -4369,6 +4499,530 @@ fn printer_step(game: &mut Game<'_>) {
     if !note.is_empty() {
         with(|s| s.printer_note = note);
     }
+}
+
+/// The legit printer's hand: what it is turning to, and what keeps it off.
+#[derive(Default)]
+struct Hands {
+    rng: Rng,
+    pacer: Pacer,
+    aim: Option<Aim>,
+    /// The printer was at work last tick.
+    on: bool,
+    /// The view as the printer last saw or left it: a difference is the player's mouse.
+    view: (f32, f32),
+    /// The player's own mouse of late, in degrees.
+    drift: f32,
+    /// The yaw the player last pointed: the printer builds around it.
+    anchor: f32,
+    /// The look the server has, while it isn't the camera's (hidden look).
+    server: Option<(f32, f32)>,
+    /// Where the player stood last tick.
+    stood: [f64; 3],
+    paused_until: u64,
+    /// No crouching before this tick: a block to set up needs a plain click.
+    stand_until: u64,
+    /// The tick of the last click: the game takes it the next one.
+    clicked: u64,
+    /// The look of the last tick, the one the server has been told.
+    sent: (f32, f32),
+    /// What was taken in hand can be used from this tick.
+    ready_at: u64,
+    /// A stack on its way from the inventory: the item and when it lands.
+    fetching: Option<(String, u64)>,
+    last_placed: Option<[i32; 3]>,
+    /// The printer holds sneak.
+    crouching: bool,
+    /// The spot whose clicks didn't come out as wanted, and how often.
+    misses: Option<([i32; 3], u8)>,
+}
+
+/// A block the hand is turning to.
+struct Aim {
+    p: [i32; 3],
+    wanted: BlockState,
+    item: Option<String>,
+    job: Job,
+    click: Click,
+    turn: Turn,
+    since: std::time::Instant,
+}
+
+/// The player's own mouse, in degrees of late, that takes the view back from the printer.
+const TAKEN_BACK: f32 = 2.0;
+
+fn printer_step(game: &mut Game<'_>) {
+    // The click went out last tick: forget its target, and give a server the real look back.
+    if with(|s| std::mem::take(&mut s.forced_click)) {
+        game.forced_hit = None;
+    }
+    if with(|s| std::mem::take(&mut s.server_look)) {
+        game.forced_hit = None;
+        let (yaw, pitch) = (game.yaw, game.pitch);
+        send_look(game, yaw, pitch);
+    }
+    let (on, settings) =
+        with(|s| (s.settings.printer_on && s.slots.iter().any(|x| x.shown) && !s.moving, s.settings.printer));
+    // Out of the state while it works: what it calls reads the state too.
+    let mut hands = with(|s| std::mem::take(&mut s.hands));
+    let working = on && game.native_playing() && !game.spectator();
+    if working && settings.human.style == Style::Legit {
+        legit_step(game, &mut hands, settings);
+    } else {
+        stop_hands(game, &mut hands);
+        if working {
+            instant_step(game, settings);
+        }
+    }
+    with(|s| s.hands = hands);
+}
+
+/// Lets go of everything the legit printer holds.
+fn stop_hands(game: &mut Game<'_>, hands: &mut Hands) {
+    hands.on = false;
+    hands.aim = None;
+    hands.fetching = None;
+    crouch(game, hands, false);
+    real_look(game, hands);
+}
+
+/// Tells the server the camera's look again, when the hidden look left another there.
+fn real_look(game: &Game<'_>, hands: &mut Hands) {
+    if hands.server.take().is_some() && game.remote.is_some() {
+        send_look(game, game.yaw, game.pitch);
+    }
+}
+
+/// Holds or lets go of sneak through the game's own key mapping, so the server hears it as from
+/// a player.
+fn crouch(game: &mut Game<'_>, hands: &mut Hands, down: bool) {
+    // A toggled sneak flips with each press, which a screen swallows: let go once it is closed.
+    let toggles = game.settings.toggle_crouch;
+    if hands.crouching == down || (toggles && !game.native_playing()) {
+        return;
+    }
+    hands.crouching = down;
+    let _ = game.set_mapping_down("key.sneak", down || toggles);
+    if toggles {
+        let _ = game.set_mapping_down("key.sneak", false);
+    }
+}
+
+/// Whether a step or two aside there is nothing to stand on.
+fn near_edge(game: &Game<'_>) -> bool {
+    let Some(p) = game.player.as_ref() else { return false };
+    let at = [p.position.x, p.position.y, p.position.z];
+    let facts = game.res.facts();
+    [[0.6, 0.0], [-0.6, 0.0], [0.0, 0.6], [0.0, -0.6]].iter().any(|[dx, dz]| {
+        let (x, z) = ((at[0] + dx).floor() as i32, (at[2] + dz).floor() as i32);
+        let y = (at[1] - 0.5).floor() as i32;
+        facts.is_air(game.world.block(x, y, z)) && facts.is_air(game.world.block(x, y - 1, z))
+    })
+}
+
+fn say_printer(note: impl Into<String>) {
+    let note = note.into();
+    with(|s| s.printer_note = note);
+}
+
+/// One tick of the legit style: give way to the player, else turn to the next block, and click
+/// it with the game's own button once the crosshair is on it.
+fn legit_step(game: &mut Game<'_>, hands: &mut Hands, settings: PrinterSettings) {
+    let now = game.ticks;
+    let human = settings.human;
+    let view = (game.yaw, game.pitch);
+    let Some(at) = game.player.as_ref().map(|p| [p.position.x, p.position.y, p.position.z]) else { return };
+    let walked = (0..3).map(|i| (at[i] - hands.stood[i]).abs()).fold(0.0, f64::max) > 0.01;
+    hands.stood = at;
+    if !hands.on {
+        hands.on = true;
+        hands.rng = Rng::new(now ^ at[0].to_bits() ^ at[2].to_bits().rotate_left(17));
+        (hands.view, hands.anchor, hands.drift) = (view, view.0, 0.0);
+        hands.sent = view;
+        hands.ready_at = now;
+        // Nobody starts in the same instant as they reach for the key.
+        hands.paused_until = now + u64::from(hands.rng.int(6, 14));
+        return;
+    }
+    let pause = now + u64::from(human.mouse_pause);
+    hands.drift += human::angle(hands.view, view);
+    hands.view = view;
+    if hands.drift > TAKEN_BACK {
+        (hands.drift, hands.anchor) = (0.0, view.0);
+        hands.aim = None;
+        // The game tells the server the new look itself.
+        hands.server = None;
+        hands.paused_until = hands.paused_until.max(pause);
+        say_printer("waiting: you are looking around");
+    }
+    hands.drift *= 0.8;
+    if game.left || game.right {
+        hands.aim = None;
+        hands.paused_until = hands.paused_until.max(pause.max(now + 5));
+    }
+    let hidden = human.look == Look::Hidden && game.remote.is_some();
+    // The server checks a walk against the look it was told, so the hidden look only stands.
+    if walked && (hidden || !human.while_moving) {
+        hands.aim = None;
+        hands.fetching = None;
+        real_look(game, hands);
+        hands.paused_until = hands.paused_until.max(now + 6);
+        say_printer("waiting: you are moving");
+    }
+    let adjusting = hands.aim.as_ref().is_some_and(|a| matches!(a.job, Job::Adjust(_)));
+    let wants_crouch = match human.crouch {
+        Crouch::Never => false,
+        Crouch::Always => true,
+        Crouch::Edges => near_edge(game),
+    };
+    let crouched = wants_crouch && !adjusting && now >= hands.stand_until;
+    if crouched != hands.crouching {
+        crouch(game, hands, crouched);
+        // The eyes come down or up: aim again once they have.
+        hands.aim = None;
+        hands.paused_until = hands.paused_until.max(now + 4);
+    }
+    if now < hands.paused_until || now <= hands.clicked {
+        if hands.aim.is_none() {
+            turn_back(game, hands, human.turn_speed);
+        }
+        return;
+    }
+    if let Some((item, lands)) = hands.fetching.clone() {
+        if now >= lands {
+            hands.fetching = None;
+            match select(game, &item) {
+                Err(e) => say_printer(format!("{}: {e}", short(&item))),
+                Ok(_) => hands.ready_at = now + u64::from(human.inventory_delay / 2).max(1),
+            }
+        }
+        return;
+    }
+    if hands.aim.is_none() {
+        start_aim(game, hands, settings, hidden);
+    }
+    finish_aim(game, hands, settings, hidden);
+}
+
+/// With nothing to do, the hidden look drifts back to the camera's.
+fn turn_back(game: &Game<'_>, hands: &mut Hands, speed: u32) {
+    let Some(server) = hands.server else { return };
+    let real = (game.yaw, game.pitch);
+    let far = human::angle(server, real);
+    let most = speed as f32 / 20.0;
+    if far <= most {
+        real_look(game, hands);
+        return;
+    }
+    let t = most / far;
+    let look = (server.0 + human::shortest(real.0 - server.0) * t, server.1 + (real.1 - server.1) * t);
+    send_look(game, look.0, look.1);
+    hands.server = Some(look);
+}
+
+/// Picks the next block and starts the turn to it.
+fn start_aim(game: &mut Game<'_>, hands: &mut Hands, settings: PrinterSettings, hidden: bool) {
+    let now = game.ticks;
+    let human = settings.human;
+    let Some(eye) = game.eye_position() else { return };
+    let reach = settings.reach.min(game.reach());
+    let sneak = game.player.as_ref().is_some_and(|p| p.local_crouching);
+    let view = (game.yaw, game.pitch);
+    let from = if hidden { hands.server.unwrap_or(view) } else { view };
+    let step = human::mouse_step(f64::from(game.settings.sensitivity));
+    // A player's crosshair is never on air: no air place here.
+    let (mut jobs, mut note) = print_jobs(game, eye, reach, settings, false, sneak);
+    if human.order == Order::Rows
+        && let Some(last) = hands.last_placed
+    {
+        let far = |p: [i32; 3]| (0..3).map(|i| (p[i] - last[i]).pow(2)).sum::<i32>();
+        jobs.sort_by_key(|(class, _, y, other_item, order, p, ..)| (*class, *y, *other_item, far(*p), *order));
+    }
+    let mut behind = 0usize;
+    let deadline = std::time::Instant::now() + PRINT_BUDGET;
+    for (.., p, wanted, job) in jobs {
+        if std::time::Instant::now() > deadline {
+            break;
+        }
+        if !human::in_cone(eye, p, hands.anchor, human.cone) {
+            behind += 1;
+            continue;
+        }
+        let item = match &job {
+            Job::Adjust(_) => None,
+            _ => match with(|s| item_for(game, s, &wanted)) {
+                Some(item) => Some(item),
+                None => continue,
+            },
+        };
+        if let Some(item) = &item
+            && let Err(e) = can_take(game, item)
+        {
+            note = format!("{}: {e}", short(item));
+            with(|s| s.recent.mark(p, now));
+            continue;
+        }
+        // A plain click sets a block up: stand up for it first.
+        if matches!(job, Job::Adjust(_)) && sneak {
+            if hands.crouching {
+                hands.stand_until = now + 20;
+                return;
+            }
+            note = "stop crouching to set up a placed block".into();
+            continue;
+        }
+        let Some(click) =
+            aim_legit(game, eye, reach, p, &wanted, item.as_deref(), &job, from, step, sneak, &mut hands.rng)
+        else {
+            with(|s| {
+                let key = stuck_key(game, s, eye, p, &wanted);
+                s.stuck.mark(p, key, now);
+            });
+            note = format!("no way to place {} at {} {} {} as wanted", short(&wanted.name), p[0], p[1], p[2]);
+            continue;
+        };
+        if let Some(item) = &item {
+            let in_hotbar = (0..9).any(|i| game.inventory[i].as_ref().is_some_and(|s| *s.item == **item));
+            if !in_hotbar && !game.creative {
+                // Opening the inventory, finding the stack and closing it takes a moment.
+                hands.fetching = Some((item.clone(), now + u64::from(human.inventory_delay.div_ceil(2))));
+                say_printer(format!("taking {} from the inventory", short(item)));
+                return;
+            }
+            match select(game, item) {
+                Err(e) => {
+                    note = format!("{}: {e}", short(item));
+                    with(|s| s.recent.mark(p, now));
+                    continue;
+                }
+                Ok(true) => hands.ready_at = now + u64::from(human.switch_delay.max(1)),
+                Ok(false) => {}
+            }
+        }
+        let turn = Turn::new(from, (click.yaw, click.pitch), human.turn_speed, step, &mut hands.rng);
+        hands.aim = Some(Aim { p, wanted, item, job, click, turn, since: std::time::Instant::now() });
+        return;
+    }
+    // What a turn of the player's would let it do comes before what waits anyway.
+    if behind > 0 {
+        note = format!("{behind} block{} behind you: turn to them", if behind == 1 { " is" } else { "s are" });
+    }
+    if !note.is_empty() {
+        say_printer(note);
+    }
+    turn_back(game, hands, human.turn_speed);
+}
+
+/// Turns on; once there, the server has heard of it and the pause is over, checks what the
+/// crosshair is on and clicks.
+fn finish_aim(game: &mut Game<'_>, hands: &mut Hands, settings: PrinterSettings, hidden: bool) {
+    let now = game.ticks;
+    let Some(aim) = &hands.aim else { return };
+    let elapsed = aim.since.elapsed().as_secs_f32();
+    let (look, there) = (aim.turn.at(elapsed), aim.turn.done(elapsed));
+    if hidden {
+        if hands.server != Some(look) {
+            send_look(game, look.0, look.1);
+            hands.server = Some(look);
+        }
+    } else {
+        (game.yaw, game.pitch) = look;
+        hands.view = look;
+    }
+    // The click goes a tick after the look it is made with was sent.
+    if std::mem::replace(&mut hands.sent, look) != look || !there {
+        return;
+    }
+    if now < hands.ready_at || now < with(|s| s.next_print) {
+        return;
+    }
+    let Some(aim) = hands.aim.take() else { return };
+    let Some(eye) = game.eye_position() else { return };
+    let reach = settings.reach.min(game.reach());
+    let (p, wanted) = (aim.p, &aim.wanted);
+    let status = with(|s| status_at(game, s, p)).map(|(status, _)| status);
+    let still = match aim.job {
+        Job::Place => status == Some(Status::Missing),
+        _ => status == Some(Status::WrongState),
+    };
+    if !still {
+        return;
+    }
+    let sneak = game.player.as_ref().is_some_and(|pl| pl.local_crouching);
+    let hit = game.clip_ray(eye, super::view_vector(look.0, look.1), reach);
+    let good = hit.filter(|hit| {
+        if hit.pos != aim.click.hit.pos {
+            return false;
+        }
+        match (&aim.job, &aim.item) {
+            (Job::Adjust(_), _) => hit.pos == p,
+            (_, Some(item)) => with(|st| self::wanted_id(game, st, wanted))
+                .is_some_and(|id| would_place(game, p, wanted, id, item, hit, look.0, look.1, sneak)),
+            _ => false,
+        }
+    });
+    let held = game.inventory.get(game.selected).and_then(Option::as_ref).map(|st| st.item.to_string());
+    let Some(hit) = good.filter(|_| aim.item.is_none() || aim.item == held) else {
+        let misses = hands.misses.filter(|(at, _)| *at == p).map_or(0, |(_, n)| n) + 1;
+        hands.misses = Some((p, misses));
+        if misses >= 3 {
+            with(|s| {
+                let key = stuck_key(game, s, eye, p, wanted);
+                s.stuck.mark(p, key, now);
+            });
+        }
+        return;
+    };
+    if game.entity_targeted() {
+        with(|s| s.recent.mark(p, now));
+        say_printer("something stands in the way");
+        return;
+    }
+    if hidden {
+        game.forced_hit = Some(hit);
+        with(|s| s.forced_click = true);
+    }
+    if let Err(e) = game.click_mapping("key.use") {
+        say_printer(format!("click failed: {e:?}"));
+        return;
+    }
+    hands.clicked = now;
+    hands.misses = None;
+    let (delay, rest) = hands.pacer.after_block(&mut hands.rng, settings.interval, &settings.human);
+    let what = match aim.job {
+        Job::Place => format!("placed {}", short(&wanted.name)),
+        Job::Stack => format!("stacked {}", short(&wanted.name)),
+        Job::Adjust(n) => format!("set up {} ({n} click{} left)", short(&wanted.name), if n == 1 { "" } else { "s" }),
+    };
+    if rest > 0 {
+        hands.paused_until = now + u64::from(delay + rest);
+    }
+    let adjusted = matches!(aim.job, Job::Adjust(_));
+    if !adjusted {
+        hands.last_placed = Some(p);
+    }
+    with(|s| {
+        // An adjusted block gets its next click soon; on a server once its answer is in.
+        if !adjusted {
+            s.placed += 1;
+            s.recent.mark(p, now);
+        } else if game.remote.is_some() {
+            s.recent.mark(p, now);
+        }
+        s.next_print = now + u64::from(delay);
+        s.printer_note = format!("{what} at {} {} {}", p[0], p[1], p[2]);
+    });
+}
+
+/// Each frame, the camera a little further along its turn, so it moves as smoothly as by hand.
+fn turn_camera(game: &mut Game<'_>) {
+    if !game.native_playing() {
+        return;
+    }
+    let view = (game.yaw, game.pitch);
+    let remote = game.remote.is_some();
+    let look = with(|s| {
+        let human = s.settings.printer.human;
+        if !s.settings.printer_on || human.style != Style::Legit || (human.look == Look::Hidden && remote) {
+            return None;
+        }
+        let hands = &mut s.hands;
+        hands.aim.as_ref()?;
+        // The player's mouse since the last frame stays counted; past a point the view is theirs.
+        hands.drift += human::angle(hands.view, view);
+        hands.view = view;
+        if hands.drift > TAKEN_BACK {
+            return None;
+        }
+        let aim = hands.aim.as_ref()?;
+        let look = aim.turn.at(aim.since.elapsed().as_secs_f32());
+        hands.view = look;
+        Some(look)
+    });
+    if let Some(look) = look {
+        (game.yaw, game.pitch) = look;
+    }
+}
+
+/// A look the mouse can reach from `from`, and the click the crosshair then gives, that does
+/// `job` at `p`: points across the faces in view, the ones asking the least turn first, never
+/// quite the same one twice.
+#[allow(clippy::too_many_arguments)]
+fn aim_legit(
+    game: &mut Game<'_>,
+    eye: [f64; 3],
+    reach: f64,
+    p: [i32; 3],
+    wanted: &BlockState,
+    item: Option<&str>,
+    job: &Job,
+    from: (f32, f32),
+    step: f32,
+    sneak: bool,
+    rng: &mut Rng,
+) -> Option<Click> {
+    const GRID: [f64; 5] = [0.0, -0.18, 0.18, -0.36, 0.36];
+    let wanted_id = with(|s| self::wanted_id(game, s, wanted))?;
+    let open = is_open(game, p);
+    // Where to look, how much it asks of the hand, and the block the ray has to meet.
+    let mut points: Vec<(f32, (f32, f32), [i32; 3])> = Vec::new();
+    let mut add = |point: [f64; 3], off_centre: f64, target: [i32; 3], rng: &mut Rng| {
+        let (yaw, pitch) = super::agent::yaw_pitch(eye, point);
+        let look = human::reachable(from, (yaw, pitch), step);
+        let cost = human::angle(from, look) + 10.0 * off_centre as f32 + rng.range(0.0, 8.0) as f32;
+        points.push((cost, look, target));
+    };
+    for f in printer::FACES {
+        let target = if matches!(job, Job::Place) {
+            let support = [p[0] + f[0], p[1] + f[1], p[2] + f[2]];
+            if (open && !(printer::face_fits(wanted, f) && printer::face_in_view(eye, reach, p, f)))
+                || !clickable(game, support, sneak)
+            {
+                continue;
+            }
+            support
+        } else {
+            p
+        };
+        let centre = [0, 1, 2].map(|i| f64::from(p[i]) + 0.5 + f64::from(f[i]) * 0.5);
+        let (_, u, v) = face_axes(f);
+        for du in GRID {
+            for dv in GRID {
+                let mut point = centre;
+                point[u] += du + rng.range(-0.07, 0.07);
+                point[v] += dv + rng.range(-0.07, 0.07);
+                add(point, du.abs() + dv.abs(), target, rng);
+            }
+        }
+    }
+    // A repeater or comparator is a thin plate on the floor of its cell.
+    if matches!(job, Job::Adjust(_)) {
+        for _ in 0..8 {
+            let point =
+                [f64::from(p[0]) + rng.range(0.2, 0.8), f64::from(p[1]) + 0.08, f64::from(p[2]) + rng.range(0.2, 0.8)];
+            add(point, 0.0, p, rng);
+        }
+    }
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, look, target) in points {
+        let dir = super::view_vector(look.0, look.1);
+        let Some(hit) = game.clip_ray(eye, dir, reach) else { continue };
+        if hit.pos != target && hit.pos != p {
+            continue;
+        }
+        let does = match (job, item) {
+            (Job::Adjust(_), _) => hit.pos == p,
+            (Job::Stack, Some(item)) => {
+                hit.pos == p && would_place(game, p, wanted, wanted_id, item, &hit, look.0, look.1, sneak)
+            }
+            (Job::Place, Some(item)) => would_place(game, p, wanted, wanted_id, item, &hit, look.0, look.1, sneak),
+            _ => false,
+        };
+        if does {
+            return Some(Click { yaw: look.0, pitch: look.1, hit, sneak });
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------- easy place
@@ -4465,19 +5119,36 @@ fn easy_place_click(game: &mut Game<'_>) -> bool {
     }
     let Some(item) = held else { return false };
     let reach = game.reach();
-    let Some(click) = aim_for(game, eye, reach, p, &wanted, &item, air) else {
-        // With air place it would go: then nothing but the missing neighbour is in the way.
-        let lonely = !air && aim_for(game, eye, reach, p, &wanted, &item, true).is_some();
-        let why = if lonely {
-            ": no block next to it (easy air place is off)"
-        } else {
-            " can't go there as wanted from here"
+    if with(|s| s.settings.printer.human.style) == Style::Legit {
+        // No look of its own: the block goes where the crosshair's click puts it, or not at all.
+        let sneak = game.player.as_ref().is_some_and(|pl| pl.local_crouching);
+        let (yaw, pitch) = (game.yaw, game.pitch);
+        let goes = game.clip_ray(eye, super::view_vector(yaw, pitch), reach).is_some_and(|hit| {
+            with(|s| wanted_id(game, s, &wanted))
+                .is_some_and(|id| would_place(game, p, &wanted, id, &item, &hit, yaw, pitch, sneak))
+        });
+        if !goes || game.entity_targeted() {
+            with(|s| s.easy_note = format!("{}: look at the face it goes against", short(&wanted.name)));
+            return false;
+        }
+        if game.click_mapping("key.use").is_err() {
+            return false;
+        }
+    } else {
+        let Some(click) = aim_for(game, eye, reach, p, &wanted, &item, air) else {
+            // With air place it would go: then nothing but the missing neighbour is in the way.
+            let lonely = !air && aim_for(game, eye, reach, p, &wanted, &item, true).is_some();
+            let why = if lonely {
+                ": no block next to it (easy air place is off)"
+            } else {
+                " can't go there as wanted from here"
+            };
+            with(|s| s.easy_note = format!("{}{why}", short(&wanted.name)));
+            return false;
         };
-        with(|s| s.easy_note = format!("{}{why}", short(&wanted.name)));
-        return false;
-    };
-    if do_click(game, &click).is_err() {
-        return false;
+        if do_click(game, &click).is_err() {
+            return false;
+        }
     }
     with(|s| {
         s.easy_next = now + u64::from(interval.max(1));
@@ -4606,7 +5277,7 @@ fn can_take(game: &Game<'_>, item: &str) -> Result<(), String> {
         return Ok(());
     }
     Err(if game.inventory.iter().flatten().any(|s| &*s.item == item) {
-        "in the inventory but not the hotbar (Take blocks from the inventory is off)".into()
+        "in the inventory but not the hotbar (Uses the inventory is off)".into()
     } else {
         "none carried".into()
     })
@@ -4627,10 +5298,9 @@ fn is_open(game: &Game<'_>, p: [i32; 3]) -> bool {
     game.res.facts().is_air(game.world.block(p[0], p[1], p[2]))
 }
 
-/// Whether a real neighbour of `p` shows the eye a face to click (`aim_for` finds out whether it
-/// gives the state wanted). On a server the click isn't made sneaking.
-fn has_support(game: &Game<'_>, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: &BlockState) -> bool {
-    let sneak = game.remote.is_none();
+/// Whether a real neighbour of `p` shows the eye a face to click (the aim finds out whether it
+/// gives the state wanted). With `sneak`, chests and doors can be clicked too.
+fn has_support(game: &Game<'_>, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: &BlockState, sneak: bool) -> bool {
     let open = is_open(game, p);
     printer::FACES.iter().any(|&f| {
         (!open || (printer::face_fits(wanted, f) && printer::face_in_view(eye, reach, p, f)))
@@ -5720,16 +6390,31 @@ fn copy_materials(game: &mut Game<'_>) -> Result<Vec<String>, String> {
     use horizon_client::clipboard::Clipboard;
     let list = material_list(game);
     if list.is_empty() {
-        return Err("no schematic loaded, or it needs no items".into());
+        return Err("no schematic loaded, or it needs no items in the layers shown".into());
     }
     game.clipboard.set(&materials::table(&list, pretty_item));
-    Ok(vec![format!("Material list copied ({} kinds): paste it into a spreadsheet", list.len())])
+    let layers = with(|s| layers_shown(s)).map_or_else(String::new, |l| format!(", {l}"));
+    Ok(vec![format!("Material list copied ({} kinds{layers}): paste it into a spreadsheet", list.len())])
 }
 
+/// What the material list is limited to, unless every layer is shown.
+fn layers_shown(s: &State) -> Option<String> {
+    (s.layer != LayerMode::All).then(|| s.layer.describe())
+}
+
+/// The selected placement's items in the layers shown. The whole build's are known from the file;
+/// a part's are counted by the scan, so the list is empty until its first pass is done.
 fn material_list(game: &Game<'_>) -> Vec<Material> {
     let inv = inventory_counts(game);
     with(|s| {
         let Some(slot) = s.sel() else { return Vec::new() };
+        if s.layer != LayerMode::All {
+            if s.tally().is_none() {
+                return Vec::new();
+            }
+            let (totals, missing) = s.levels.sum(s.layer);
+            return materials::build_list(&totals, &missing, &inv);
+        }
         let missing = if s.tally().is_some() { s.missing.clone() } else { slot.totals.clone() };
         materials::build_list(&slot.totals, &missing, &inv)
     })
@@ -5833,10 +6518,14 @@ pub(super) fn hud(game: &Game<'_>, batch: &mut HudBatch, corners: &mut Corners) 
     if with(|s| s.settings.materials_hud) && game.native_corner_shown(Corner::TopRight) {
         let list = material_list(game);
         let rows: Vec<_> = list.iter().filter(|m| m.missing > 0).take(14).collect();
-        let title = if rows.is_empty() {
-            "Materials: nothing missing".to_string()
+        let (layers, counting) = with(|s| (layers_shown(s), s.sel().is_some() && s.tally().is_none()));
+        let of = layers.as_ref().map_or_else(String::new, |l| format!(", {l}"));
+        let title = if layers.is_some() && counting {
+            format!("Materials{of}: counting…")
+        } else if rows.is_empty() {
+            format!("Materials{of}: nothing missing")
         } else {
-            "Materials (missing / carried)".to_string()
+            format!("Materials{of} (missing / carried)")
         };
         let text = |m: &Material| format!("{}  {} / {}", short(&m.item), m.missing, m.available);
         let w = rows
@@ -6679,49 +7368,50 @@ fn tab_keys(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
 }
 
 fn tab_printer(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
-    let (on, placed, note, loaded) =
-        with(|s| (s.settings.printer_on, s.placed, s.printer_note.clone(), !s.slots.is_empty()));
+    let (on, placed, note, loaded, pasting) =
+        with(|s| (s.settings.printer_on, s.placed, s.printer_note.clone(), !s.slots.is_empty(), s.paste.is_some()));
+    // The two buttons share the top row, so the settings get the rest of the tab.
+    let main_w = (r[2] * 0.6).floor();
     let label = if on { "Printer: ON (building)" } else { "Printer: OFF" };
-    if ui.button_tip(game, [r[0], r[1], r[2], 20.0], label, loaded, &["Places missing blocks within reach (K)"]) {
+    let tip: &[&str] = &[
+        "Places missing blocks within reach (K).",
+        "Survival: the blocks must be carried.",
+        "On servers, automatic placing may break rules or trip anti-cheat.",
+    ];
+    if ui.button_tip(game, [r[0], r[1], main_w, 20.0], label, loaded, tip) {
         act(game, &["printer"]);
     }
-    let mut y = r[1] + 26.0;
-    if !loaded {
-        ui.text(game, r[0], y, "Load a schematic first.", 0xA0A0A0);
-        y += 12.0;
-    }
-    ui.text(game, r[0], y, &format!("Placed this session: {placed}"), 0xE0E0E0);
-    y += 11.0;
-    if !note.is_empty() {
-        ui.text_fit(game, r[0], y, r[2], &note, 0xA0A0A0);
-    }
-    y += 16.0;
-    let (event, used) = {
-        let mut store = menus::GameStore { game: &*game, id: ID };
-        ui.settings(game, menu(), "printer", &mut store, [r[0], y, r[2], 0.0], 2)
-    };
-    if event != menus::Event::None {
-        settings_changed(game);
-    }
-    // At the bottom, but never over the settings (a short GUI put it on Air place).
-    let paste_y = (r[1] + r[3] - 46.0).max(y + used + 6.0);
-    let pasting = with(|s| s.paste.is_some());
     let label = if pasting { "Stop pasting" } else { "Paste into the world" };
     let tip: &[&str] = &[
         "Puts the selected placement into the world at once with /fill and /setblock.",
         "Needs the permission for commands (cheats on, or op). /hm paste replace clears air too.",
     ];
-    if ui.button_tip(game, [r[0], paste_y, r[2] / 2.0, 20.0], label, loaded, tip) {
+    if ui.button_tip(game, [r[0] + main_w + 4.0, r[1], r[2] - main_w - 4.0, 20.0], label, loaded, tip) {
         act(game, if pasting { &["paste", "cancel"] } else { &["paste"] });
     }
-    ui.text_wrapped(
-        game,
-        r[0],
-        paste_y + 26.0,
-        r[2],
-        "Survival: the blocks must be carried (in the hotbar only, with Take blocks from the inventory off). On servers, automatic placing may break rules or trip anti-cheat.",
-        0x808080,
-    );
+    let mut y = r[1] + 24.0;
+    let status = if loaded { format!("Placed this session: {placed}") } else { "Load a schematic first.".into() };
+    ui.text_fit(game, r[0], y, r[2], &status, 0xE0E0E0);
+    y += 10.0;
+    if !note.is_empty() {
+        ui.text_fit(game, r[0], y, r[2], &note, 0xA0A0A0);
+    }
+    y += 12.0;
+    let area = [r[0], y, r[2], (r[1] + r[3] - y).max(48.0)];
+    // How tall they came out last frame.
+    let content = with(|s| s.printer_rows_height).max(area[3]);
+    let (top, mark) = ui.scroll_begin("printer_settings", area, content);
+    let (event, used) = {
+        let mut store = menus::GameStore { game: &*game, id: ID };
+        ui.settings(game, menu(), "printer", &mut store, [r[0], top, r[2] - 10.0, 0.0], 2)
+    };
+    ui.scroll_end(game, "printer_settings", area, content, mark);
+    with(|s| s.printer_rows_height = used);
+    match event {
+        menus::Event::None => {}
+        menus::Event::Changed(_) => settings_changed(game),
+        menus::Event::Action(a) => menu_action(game, &a),
+    }
 }
 
 fn tab_display(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
@@ -6798,10 +7488,15 @@ fn tab_materials(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
         act(game, &["materials", "copy"]);
     }
     let fetch: u64 = list.iter().map(|m| m.to_fetch()).sum();
-    let summary = if list.is_empty() {
-        "No schematic loaded, or it needs no items.".to_string()
-    } else {
-        format!("{} kinds, {} items still to fetch", list.len(), fetch)
+    let (layers, shown_layers, loaded, counting) =
+        with(|s| (s.layer.describe(), layers_shown(s), s.sel().is_some(), s.tally().is_none()));
+    let summary = match &shown_layers {
+        _ if !loaded => "No schematic loaded.".to_string(),
+        Some(l) if counting => format!("Counting {l}…"),
+        Some(l) if list.is_empty() => format!("Nothing is needed in {l}."),
+        Some(l) => format!("{} kinds in {l}, {fetch} to fetch", list.len()),
+        None if list.is_empty() => "The schematic needs no items.".to_string(),
+        None => format!("{} kinds, {fetch} items still to fetch", list.len()),
     };
     ui.text_fit(game, r[0], r[1] + 6.0, r[2] - bw - 140.0, &summary, 0xE0E0E0);
     // The highlights: what they mark, and a row of the list below picks one item.
@@ -6839,7 +7534,21 @@ fn tab_materials(game: &mut Game<'_>, ui: &mut menus::Ui<'_>, r: menus::Rect) {
     if ui.button_tip(game, [r[0] + 226.0, r[1] + 24.0, r[2] - 226.0, 20.0], &shown, only.is_some(), &tip) {
         with(|s| s.highlight_item = None);
     }
-    let table = [r[0], r[1] + 48.0, r[2], r[3] - 48.0];
+    // The layers: the list is for those shown.
+    let third = ((r[2] - 8.0) / 3.0).floor();
+    let tip = ["The list and the overlay show these layers (Home)"];
+    if ui.button_tip(game, [r[0], r[1] + 48.0, third, 20.0], &format!("Layers: {layers}"), true, &tip) {
+        let next = next_layer_mode();
+        act(game, &["layer", next]);
+    }
+    if ui.button_tip(game, [r[0] + third + 4.0, r[1] + 48.0, third, 20.0], "Layer down", true, &["Page Down"]) {
+        act(game, &["layer", "down"]);
+    }
+    let up = [r[0] + 2.0 * (third + 4.0), r[1] + 48.0, r[2] - 2.0 * (third + 4.0), 20.0];
+    if ui.button_tip(game, up, "Layer up", true, &["Page Up"]) {
+        act(game, &["layer", "up"]);
+    }
+    let table = [r[0], r[1] + 72.0, r[2], r[3] - 72.0];
     let cols = [table[0] + table[2] - 150.0, table[0] + table[2] - 90.0, table[0] + table[2] - 12.0];
     ui.text(game, table[0] + 24.0, table[1], "Item", 0xFFFFFF);
     ui.text_right(game, cols[0], table[1], "Missing", 0xFFFFFF);

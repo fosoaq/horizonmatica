@@ -48,7 +48,8 @@ The buttons in this section and the next are greyed out while the placement is l
 
 ### Layers
 
-Layers limit what is drawn and printed. They apply to all placements, and locking doesn't affect them.
+Layers limit what is drawn, printed and listed in [Materials](Materials.md). They apply to all placements, and locking
+doesn't affect them.
 
 | Button | What it does | Command |
 |---|---|---|
@@ -86,6 +87,10 @@ While it is on, **no wrong block goes where the schematic wants a block**: a blo
 does nothing. Outside the placements, and where the schematic wants air, blocks are placed as usual: a shulker box or a
 chest to take blocks from can stand right beside the build or inside its empty space. The HUD shows **Easy place ON**, and why a block can't go in right now, such as a stair that
 would face the wrong way from where you stand, or a ghost block with no real block next to it.
+
+With the printer's [style](Printer.md#two-styles) set to **Legit** (default), easy place adds no look of its own: the
+block goes where your crosshair's click puts it, so look at the face it goes against, from the side that gives it the
+right direction. **Easy air place** works only in the Instant style.
 
 | Control | Default | What it does | Command |
 |---|---|---|---|
