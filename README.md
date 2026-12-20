@@ -16,6 +16,27 @@ The idea, format and behaviour come from [Litematica](https://github.com/maruoho
 and [Litematica Printer](https://github.com/aleksilassila/litematica-printer) (aleksilassila); none of their code
 is in the mod. In game: `/hm credits`.
 
+## Installing
+
+**Mors:** Discover → Mods → Horizonmatica.
+
+**Horizon** (launcher 0.2.110):
+
+1. Mods → **Add from GitHub** → `https://github.com/fosoaq/horizonmatica-horizon`.
+2. Set the instance's version to **Nightly 2026-12-13** (7ec3f5b). The mod changes the game's own code, so it
+   works on exactly the build it was made for; on any other one the launcher leaves it out.
+3. **Build**, then play.
+
+The same from the command line:
+
+```sh
+horizon-launcher mods add-github https://github.com/fosoaq/horizonmatica-horizon --instance NAME --trust-native-code
+horizon-launcher install nightly-2026-12-13-7ec3f5b
+horizon-launcher prepare --version nightly-2026-12-13-7ec3f5b
+horizon-launcher instance version NAME nightly-2026-12-13-7ec3f5b
+horizon-launcher native-build --instance NAME --trust-native-code
+```
+
 ## Usage
 
 Put schematics in the `schematics/` folder next to the instance's `options.txt` (`/hm folder` shows the path),
@@ -81,12 +102,12 @@ upgraded by Horizon's data fixer).
 ```sh
 cargo test --manifest-path src/core/Cargo.toml    # formats, transforms, verifier, printer
 cargo test --manifest-path src/menus/Cargo.toml   # the menu library
-../build-horizonmatica.sh                          # built by the launcher against the Mors fork (instance horizonmatica-dev)
 ```
 
 The mod reaches into the game's internals (block models, placement prediction, the data fixer, the Debug Options
 screen for its menu), so it builds **only on the pinned Horizon build** (`[native] horizon` in
-`horizon-mod.toml`, the Mors fork commit Mors is pinned to). It is a new-format package (launcher 0.2.70+): the logic is in
+`horizon-mod.toml`, a Horizon Nightly). Mors' launcher repins it to its own build, so the same source has to
+compile on both: it uses nothing that only Mors' fork has. It is a new-format package (launcher 0.2.70+): the logic is in
 support modules of the game (`src/game.rs`, `src/menus_game.rs`, `src/bridge.rs`), the mixin helpers in
 `src/mixins/`, and `src/core` and `src/menus` are path crates of the mod's crate; `flate2` is pinned to the game's
 version in `Cargo.lock` (`horizon-launcher native-lock .`). The overlay is drawn from
