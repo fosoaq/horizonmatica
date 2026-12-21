@@ -22,7 +22,7 @@ is in the mod. In game: `/hm credits`.
 
 **Horizon** (launcher 0.2.110):
 
-1. Mods → **Add from GitHub** → `https://github.com/fosoaq/horizonmatica-horizon`.
+1. Mods → **Add from GitHub** → `https://github.com/fosoaq/horizonmatica`.
 2. Set the instance's version to **Nightly 2026-12-13** (7ec3f5b). The mod changes the game's own code, so it
    works on exactly the build it was made for; on any other one the launcher leaves it out.
 3. **Build**, then play.
@@ -30,7 +30,7 @@ is in the mod. In game: `/hm credits`.
 The same from the command line:
 
 ```sh
-horizon-launcher mods add-github https://github.com/fosoaq/horizonmatica-horizon --instance NAME --trust-native-code
+horizon-launcher mods add-github https://github.com/fosoaq/horizonmatica --instance NAME --trust-native-code
 horizon-launcher install nightly-2026-12-13-7ec3f5b
 horizon-launcher prepare --version nightly-2026-12-13-7ec3f5b
 horizon-launcher instance version NAME nightly-2026-12-13-7ec3f5b
