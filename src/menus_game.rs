@@ -177,7 +177,7 @@ pub(super) fn hook_close(_game: &mut Game<'_>) {
 #[allow(dead_code)]
 pub(super) fn hook_click(game: &mut Game<'_>) {
     if is_open(game) {
-        let at = game.cursor;
+        let at = (game.cursor.position.0 as f32, game.cursor.position.1 as f32);
         st(|s| {
             s.presses.push(at);
             s.mouse_down = true;
@@ -291,7 +291,7 @@ pub(super) fn draw(game: &mut Game<'_>, batch: &mut HudBatch, build: impl FnOnce
     let mut ui = st(|s| Ui {
         width: batch.width,
         height: batch.height,
-        cursor: game.cursor,
+        cursor: (game.cursor.position.0 as f32, game.cursor.position.1 as f32),
         presses: std::mem::take(&mut s.presses),
         mouse_down: s.mouse_down,
         released: std::mem::take(&mut s.released),

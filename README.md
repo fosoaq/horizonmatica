@@ -23,8 +23,9 @@ is in the mod. In game: `/hm credits`.
 **Horizon** (launcher 0.2.110):
 
 1. Mods → **Add from GitHub** → `https://github.com/fosoaq/horizonmatica`.
-2. Set the instance's version to **Nightly 2026-12-13** (7ec3f5b). The mod changes the game's own code, so it
-   works on exactly the build it was made for; on any other one the launcher leaves it out.
+2. Set the instance's version to **Nightly 2026-12-13** (7ec3f5b) and add version **0.8.1** of the mod: 0.8.2 and
+   later are made for Mors' game (Horizon's commit aa3b280, which no Nightly carries) and need Mors. The mod changes
+   the game's own code, so it works on exactly the build it was made for; on any other one the launcher leaves it out.
 3. **Build**, then play.
 
 The same from the command line:
