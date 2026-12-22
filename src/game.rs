@@ -25,7 +25,7 @@ use horizon_client::hud::HudBatch;
 use horizon_client::mesher::Vertex;
 use horizon_core::geometry::{Direction, Vec3};
 use horizon_core::position::BlockPos;
-use horizon_world::level::PlaceContext;
+use horizon_world::level::{PlaceContext, PlacementSource};
 use horizon_world::registry::BlockStateId;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -885,7 +885,7 @@ fn world_key(game: &Game<'_>) -> Option<String> {
     if game.title.is_some() || game.player.is_none() {
         return None;
     }
-    let world = match game.server_address() {
+    let world = match game.last_server.address() {
         Some(address) if game.integrated.is_none() => format!("server_{address}"),
         _ => format!("world_{}", game.save.root.file_name()?.to_string_lossy()),
     };
@@ -5185,9 +5185,7 @@ fn easy_place_refuses(game: &mut Game<'_>) -> bool {
         face: face_dir(hit.face),
         hit: Vec3::new(hit.point[0], hit.point[1], hit.point[2]),
         inside: false,
-        yaw: game.yaw,
-        pitch: game.pitch,
-        sneaking,
+        source: PlacementSource::Player { yaw: game.yaw, pitch: game.pitch, sneaking },
         item,
         can_use_game_master_blocks: game.can_use_game_master_blocks(),
     };
@@ -5394,9 +5392,7 @@ fn would_place(
         face: face_dir(hit.face),
         hit: Vec3::new(hit.point[0], hit.point[1], hit.point[2]),
         inside: false,
-        yaw,
-        pitch,
-        sneaking: sneak,
+        source: PlacementSource::Player { yaw, pitch, sneaking: sneak },
         item: item.to_string(),
         can_use_game_master_blocks: game.can_use_game_master_blocks(),
     };

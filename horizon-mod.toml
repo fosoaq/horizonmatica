@@ -1,6 +1,6 @@
 id = "horizonmatica"
 name = "Horizonmatica"
-version = "0.8.1"
+version = "0.8.2"
 description = "Litematica for Horizon: load .litematic schematics, see them as ghost blocks, check what is built, list the materials and print them block by block."
 authors = ["fosoaq", "keksi2k"]
 license = "MIT"
@@ -12,12 +12,13 @@ side = "client"
 capabilities = ["registries"]
 
 # Horizonmatica reads and drives the game's internals (its world, chat tree, Debug Options
-# screen), so plain Horizon builds it only on the exact Nightly pinned here (7ec3f5b is Nightly
-# 2026-12-13). Mors' launcher moves the pin to its own build by itself.
+# screen), so plain Horizon builds it only on the exact build pinned here. This one is Horizon's last
+# commit for Minecraft 26.3 (aa3b280), which no Nightly carries; for the Nightly 2026-12-13 (7ec3f5b) use 0.8.1.
+# Mors' launcher moves the pin to its own build by itself.
 [native]
 game = "26.3"
-horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
-mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+horizon = "aa3b2806e9b0b857774d1360fae760c90649a315"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"
 
 # The logic: schematics, placement, verifier, overlay, printer, commands, HUD.
 # The game's host methods by the names the glue was written with (`src/compat.rs`).
