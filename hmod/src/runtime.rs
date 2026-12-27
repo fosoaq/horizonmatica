@@ -2308,7 +2308,13 @@ fn copy_materials(w: &World<'_>) -> Result<Vec<String>, String> {
     if list.is_empty() {
         return Err(tr!("err.no_items"));
     }
-    if !w.host.set_clipboard_text(&materials::table(&list, &tr!("materials.table_header"), pretty_item)) {
+    let table = materials::table(&list, &tr!("materials.table_header"), pretty_item);
+    // The API has no clipboard for wasm, which `cargo horizon-mod check` also compiles for.
+    #[cfg(not(target_arch = "wasm32"))]
+    let copied = w.host.set_clipboard_text(&table);
+    #[cfg(target_arch = "wasm32")]
+    let copied = { let _ = table; false };
+    if !copied {
         return Err(tr!("err.clipboard"));
     }
     Ok(vec![tr!("chat.copied", list.len())])

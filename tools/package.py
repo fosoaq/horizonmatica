@@ -26,6 +26,19 @@ def run(*cmd: str) -> None:
     subprocess.run(list(cmd), cwd=MOD, check=True, stdin=subprocess.DEVNULL)
 
 
+def build(package: pathlib.Path) -> None:
+    """`cargo horizon-mod build` packs the mod, then compiles it. Since the 26.4.1 SDKs it refuses to compile
+    a mod with [[native.mixin]] rows (the launcher does that) and fails after the package is written: only
+    that failure is passed over, and only when this run wrote the package."""
+    package.unlink(missing_ok=True)
+    done = subprocess.run(["cargo", "horizon-mod", "build"], cwd=MOD, stdin=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    print(done.stderr, end="")
+    refused = "not yet supported by direct `cargo horizon-mod build`" in done.stderr
+    if (done.returncode != 0 and not refused) or not package.is_file():
+        raise SystemExit("cargo horizon-mod build failed")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--launcher", default=shutil.which("horizon-launcher"), help="path to horizon-launcher")
@@ -44,9 +57,10 @@ def main() -> None:
         raise SystemExit(f"{sig.name} exists: {out.name} is signed already (pass --sign to sign it again)")
 
     run(args.launcher, "native-lock", ".", "--update-lock")
-    run("cargo", "horizon-mod", "build")
+    package = MOD / "target" / "horizon-mod" / "horizonmatica.hmod"
+    build(package)
     out.parent.mkdir(exist_ok=True)
-    shutil.copyfile(MOD / "target" / "horizon-mod" / "horizonmatica.hmod", out)
+    shutil.copyfile(package, out)
     run("cargo", "horizon-mod", "check", str(out))
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
     print(f"wrote {out} (Horizon {horizon[:10]})\nsha256 {digest}")

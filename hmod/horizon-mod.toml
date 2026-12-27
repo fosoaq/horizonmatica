@@ -1,6 +1,6 @@
 id = "horizonmatica"
 name = "Horizonmatica"
-version = "0.5.5"
+version = "0.5.6"
 description = "Litematica for Horizon: load .litematic schematics as a ghost overlay, verify, save areas, material list and printer."
 authors = ["keksi2k"]
 license = "MIT"
@@ -11,11 +11,11 @@ side = "client"
 capabilities = ["registries"]
 
 # The mod uses the game's own renderer and block placement where the API has no counterpart
-# ([[native.mixin]] rows), so it is pinned to one Horizon build: Nightly 2026-12-06 (11cd443).
+# ([[native.mixin]] rows), so it is pinned to one Horizon build: Nightly 2026-12-25 (0342a42).
 [native]
-game = "26.3"
-horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
-mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+game = "26.4.1"
+horizon = "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"
 
 # ---------------------------------------------------------------- the overlay
 # The mod API can't draw this much geometry each frame or give the game's full block models, so
