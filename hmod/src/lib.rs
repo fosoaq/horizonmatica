@@ -28,13 +28,15 @@ use mod_api::{
 use world::World;
 
 pub const ID: &str = "horizonmatica";
-pub const VERSION: &str = "0.5.6";
+pub const VERSION: &str = "0.10.0";
 /// The data version of the game the mod is pinned to (26.3), written into saved files.
 pub const DATA_VERSION: i32 = 5023;
 
 /// Who Horizonmatica owes its design to (`/horizonmatica credits`).
 pub fn credits() -> Vec<String> {
-    (1..=6).map(|i| tr!(&format!("credits.{i}"))).collect()
+    let mut lines: Vec<String> = (1..=6).map(|i| tr!(&format!("credits.{i}"))).collect();
+    lines.push(tr!("credits.fork"));
+    lines
 }
 
 #[derive(Default)]

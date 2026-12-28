@@ -124,6 +124,7 @@
   "horizonmatica.menu.printer.preset_brisk": "Préréglage : rapide",
   "horizonmatica.menu.printer.preset_tip": "Règle le rythme, les rotations et les pauses d'un coup",
   "horizonmatica.help.printer_legit": "/horizonmatica printer style legit|instant | look camera|hidden | preset calm|brisk | inventory on|off : comment l'imprimante construit",
+  "horizonmatica.credits.fork": "Cette version : Horizonmatica avec des extras, un fork de celui de keksi2k (github.com/fosoaq/horizonmatica).",
   "horizonmatica.setting.render": "Affichage",
   "horizonmatica.setting.through": "Voir à travers les blocs",
   "horizonmatica.setting.mode": "Mode",
