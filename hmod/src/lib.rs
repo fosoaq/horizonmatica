@@ -10,6 +10,7 @@ pub mod hands;
 pub mod memory;
 mod menu;
 pub mod overlay;
+mod paste;
 mod runtime;
 mod settings;
 mod store;

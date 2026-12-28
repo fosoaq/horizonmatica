@@ -87,6 +87,10 @@ pub trait Hands {
     fn release_use(&mut self);
     /// The use button is held.
     fn use_held(&self) -> bool;
+    /// The game, to change it (the mod API's calls that take it mutably).
+    fn host_mut(&mut self) -> &mut dyn ClientHost;
+    /// The player's permission level as the server told it (2 and up: commands like `/fill`).
+    fn permission_level(&self) -> u8;
 }
 
 /// What the hands remember between ticks.
@@ -173,6 +177,7 @@ pub fn tick(h: &mut dyn Hands) {
     }
     printer_step(h);
     easy_place_step(h);
+    crate::paste::step(h);
 }
 
 /// Blocks whose use would open a screen or change them, which the printer must not click.

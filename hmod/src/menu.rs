@@ -797,8 +797,17 @@ fn tab_tool(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
 fn tab_printer(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
     let (on, placed, note, loaded) = runtime::with(|s| (s.settings.printer_on, s.placed, s.printer_note.clone(), !s.slots.is_empty()));
     let label = if on { tr!("menu.printer.on") } else { tr!("menu.printer.off") };
-    if ui.button_tip([r[0], r[1], r[2], 20.0], &label, loaded, &[&tr!("menu.printer.tip")]) {
+    // The printer and the paste share the top row.
+    let main_w = (r[2] * 0.6).floor();
+    if ui.button_tip([r[0], r[1], main_w, 20.0], &label, loaded, &[&tr!("menu.printer.tip")]) {
         act(w, &["printer"]);
+    }
+    let pasting = crate::paste::active();
+    let label = if pasting { tr!("menu.printer.paste_stop") } else { tr!("menu.printer.paste") };
+    let tip = [tr!("menu.printer.paste_tip_1"), tr!("menu.printer.paste_tip_2")];
+    let tip: Vec<&str> = tip.iter().map(String::as_str).collect();
+    if ui.button_tip([r[0] + main_w + 4.0, r[1], r[2] - main_w - 4.0, 20.0], &label, loaded || pasting, &tip) {
+        act(w, if pasting { &["paste", "cancel"] } else { &["paste"] });
     }
     let mut y = r[1] + 26.0;
     if !loaded {

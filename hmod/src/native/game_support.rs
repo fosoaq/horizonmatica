@@ -277,6 +277,14 @@ impl horizonmatica::hands::Hands for Hands<'_, '_> {
     fn use_held(&self) -> bool {
         self.0.right
     }
+
+    fn host_mut(&mut self) -> &mut dyn mod_api::ClientHost {
+        &mut *self.0
+    }
+
+    fn permission_level(&self) -> u8 {
+        self.0.ui.registries.permission
+    }
 }
 
 /// Once a client tick (the `tick_pre` mixin).

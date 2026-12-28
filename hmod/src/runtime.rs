@@ -481,7 +481,7 @@ pub fn quick_status(w: &World<'_>, s: &mut State, p: [i32; 3]) -> Option<(Status
 }
 
 /// The verdict at `p` against the placement in slot `slot` alone (shown or not).
-fn quick_status_in(w: &World<'_>, s: &mut State, slot: usize, p: [i32; 3]) -> Option<(Status, Ref, Resolved)> {
+pub(crate) fn quick_status_in(w: &World<'_>, s: &mut State, slot: usize, p: [i32; 3]) -> Option<(Status, Ref, Resolved)> {
     let r = s.slots.get(slot)?.placement.wanted_ref(p)?;
     judge(w, s, p, (slot, r))
 }
@@ -870,6 +870,7 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
     ("materials", &["on", "off", "copy"], None),
     ("printer", &["on", "off", "speed", "reach", "air"], None),
     ("easyplace", &["on", "off", "every", "air"], None),
+    ("paste", &["replace", "cancel", "status", "speed"], None),
     ("folder", &[], None),
     ("credits", &[], None),
 ];
@@ -877,7 +878,7 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
 /// `/hm help`'s lines (the commands' words stay English; what they do is translated).
 fn help_lines() -> Vec<String> {
     let mut lines: Vec<String> = (1..=13).map(|i| tr!(&format!("help.{i}"))).collect();
-    lines.extend([tr!("help.highlight_extra"), tr!("help.dig")]);
+    lines.extend([tr!("help.highlight_extra"), tr!("help.dig"), tr!("help.paste")]);
     lines
 }
 
@@ -1360,6 +1361,7 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
             save_settings(w);
             Ok(vec![line])
         }
+        "paste" => crate::paste::command(w, rest),
         "dig" => {
             let line = with(|s| -> Result<String, String> {
                 s.settings.dig = on_off(rest.first(), s.settings.dig)?;
@@ -1475,6 +1477,7 @@ pub const BINDS: &[(&str, &str, &str)] = &[
     ("area_clear", "Clear the area", "key.keyboard.unknown"),
     ("materials_copy", "Copy the material list", "key.keyboard.unknown"),
     ("folder", "Open the schematics folder", "key.keyboard.unknown"),
+    ("paste", "Paste the placement into the world", "key.keyboard.unknown"),
 ];
 
 /// The next layer mode (all, this layer, above, below), as the key cycles them.
@@ -1520,6 +1523,7 @@ pub fn action(w: &World<'_>, action: &str) {
             run(w, &["layer", next])
         }
         "folder" => run(w, &["folder"]),
+        "paste" => run(w, &["paste"]),
         "reload" => run(w, &["reload"]),
         "here" => run(w, &["origin", "here"]),
         "rotate_cw" => run(w, &["rotate", "cw"]),
@@ -2457,6 +2461,7 @@ pub fn hud_lines(w: &World<'_>) -> Vec<(String, u32)> {
         lines.extend(save);
     }
     lines.extend(with(|s| load_lines(s)));
+    lines.extend(crate::paste::hud_lines());
     if tool && with(|s| s.settings.tool_hud) {
         lines.extend(with(|s| tool_lines(s)));
     }
