@@ -1,6 +1,6 @@
 id = "horizonmatica"
 name = "Horizonmatica"
-version = "0.10.0"
+version = "0.10.1"
 description = "Litematica for Horizon, with extras: schematics as ghosts, verifier, material list, a printer that builds like a player, paste, block replace and a dig mode."
 authors = ["keksi2k", "fosoaq"]
 license = "MIT"

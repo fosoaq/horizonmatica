@@ -8,7 +8,7 @@ below on top. Everything in the original's [README](README.md) and [wiki](docs/w
 - **Based on** Horizonmatica 0.5.6. Releases here count on from 0.10.0.
 - **Same mod id** (`horizonmatica`): install this one or the original, not both. Settings and remembered placements
   carry over either way, also from the original's 0.3 and from earlier builds of this fork.
-- **Languages:** English, French, German and Spanish, as the original.
+- **Languages:** English, French, German and Spanish, as the original, and Russian.
 
 ## What is added
 
