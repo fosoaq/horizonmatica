@@ -112,6 +112,10 @@ A release is a tag `vX.Y.Z` equal to the version in `hmod/horizon-mod.toml` (`gi
 the workflow *Release* runs the tests, packs the `.hmod` and attaches it to a GitHub release, with the tag's message
 as its notes.
 
+Each release's `.hmod` carries GitHub's build provenance: `gh attestation verify horizonmatica-X.Y.Z.hmod -R
+fosoaq/horizonmatica` shows it was built by this repository's workflow from the tagged commit. (`minisign.pub` is
+the original's key, for the original's releases.)
+
 ## Keeping up with the original
 
 `main` takes the original's releases in by merging them (never rebasing), so its history stays the original's with
