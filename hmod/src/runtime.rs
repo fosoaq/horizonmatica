@@ -868,7 +868,7 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
     ("fluids", &["on", "off"], None),
     ("info", &[], None),
     ("materials", &["on", "off", "copy"], None),
-    ("printer", &["on", "off", "speed", "reach", "air"], None),
+    ("printer", &["on", "off", "speed", "reach", "air", "style", "look", "preset", "inventory"], None),
     ("easyplace", &["on", "off", "every", "air"], None),
     ("paste", &["replace", "cancel", "status", "speed"], None),
     ("replace", &["undo", "reset", "save"], Some("block block")),
@@ -879,7 +879,7 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
 /// `/hm help`'s lines (the commands' words stay English; what they do is translated).
 fn help_lines() -> Vec<String> {
     let mut lines: Vec<String> = (1..=13).map(|i| tr!(&format!("help.{i}"))).collect();
-    lines.extend([tr!("help.highlight_extra"), tr!("help.dig"), tr!("help.paste"), tr!("help.replace")]);
+    lines.extend([tr!("help.highlight_extra"), tr!("help.dig"), tr!("help.printer_legit"), tr!("help.paste"), tr!("help.replace")]);
     lines
 }
 
@@ -1400,6 +1400,36 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     Some("air") => {
                         st.printer.air_place = on_off(rest.get(1), st.printer.air_place)?;
                         if st.printer.air_place { tr!("chat.printer_air_on") } else { tr!("chat.printer_air_off") }
+                    }
+                    Some("inventory" | "inv") => {
+                        st.printer_inventory = on_off(rest.get(1), st.printer_inventory)?;
+                        if st.printer_inventory { tr!("chat.printer_inventory_on") } else { tr!("chat.printer_inventory_off") }
+                    }
+                    Some("style") => {
+                        use horizonmatica_core::human::Style;
+                        st.printer.human.style = match rest.get(1).copied() {
+                            Some("legit") => Style::Legit,
+                            Some("instant") => Style::Instant,
+                            _ => return Err(tr!("err.printer_style")),
+                        };
+                        let name = if st.printer.human.style == Style::Legit { tr!("setting.printer_style.legit") } else { tr!("setting.printer_style.instant") };
+                        tr!("chat.printer_style", name)
+                    }
+                    Some("look") => {
+                        use horizonmatica_core::human::Look;
+                        st.printer.human.look = match rest.get(1).copied() {
+                            Some("camera") => Look::Camera,
+                            Some("hidden") => Look::Hidden,
+                            _ => return Err(tr!("err.printer_look")),
+                        };
+                        let name = if st.printer.human.look == Look::Hidden { tr!("setting.printer_look.hidden") } else { tr!("setting.printer_look.camera") };
+                        tr!("chat.printer_look", name)
+                    }
+                    Some("preset") => {
+                        let name = rest.get(1).copied().unwrap_or_default();
+                        let (interval, preset) = st.printer.human.preset(name).ok_or_else(|| tr!("err.printer_preset"))?;
+                        (st.printer.interval, st.printer.human) = (interval, preset);
+                        tr!("chat.printer_preset", if name == "calm" { tr!("menu.printer.preset_calm") } else { tr!("menu.printer.preset_brisk") })
                     }
                     v => {
                         st.printer_on = on_off(v.as_ref(), st.printer_on)?;

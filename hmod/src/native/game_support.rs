@@ -285,6 +285,22 @@ impl horizonmatica::hands::Hands for Hands<'_, '_> {
     fn permission_level(&self) -> u8 {
         self.0.ui.registries.permission
     }
+
+    fn force_hit(&mut self, hit: Option<&horizonmatica::hands::Hit>) {
+        self.0.forced_hit = hit.map(|h| super::Hit { pos: h.pos, face: h.face, point: h.point, inside: false });
+    }
+
+    fn send_look(&mut self, yaw: f32, pitch: f32) {
+        Hands::send_look(&*self, yaw, pitch);
+    }
+
+    fn crouching(&self) -> bool {
+        self.0.player.as_ref().is_some_and(|p| p.local_crouching)
+    }
+
+    fn buttons_held(&self) -> bool {
+        self.0.left || self.0.right
+    }
 }
 
 /// Once a client tick (the `tick_pre` mixin).

@@ -7,6 +7,7 @@ mod i18n;
 mod completion;
 pub mod fix;
 pub mod hands;
+mod legit;
 pub mod memory;
 mod menu;
 pub mod overlay;
@@ -104,6 +105,10 @@ impl Hooks for Mod {
             runtime::say(&tr!("chat.menu_blocked"));
         }
         flush(host);
+    }
+
+    fn render_frame_pre(&self, host: &mut dyn ClientHost, _event: &mut mod_api::RenderFramePreEvent) {
+        legit::frame(host);
     }
 
     fn setting_changed(&self, _host: &mut dyn ClientHost, _event: &mut SettingChangedEvent<'_>) {

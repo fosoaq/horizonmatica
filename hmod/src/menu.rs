@@ -135,7 +135,11 @@ const DISPLAY: &[&str] = &[
     "highlight_missing", "highlight_wrong", "highlight_extra", "dig", "strict", "power",
 ];
 const HUD: &[&str] = &["hud", "materials_hud"];
-const PRINTER: &[&str] = &["printer_interval", "printer_reach", "air_place"];
+const PRINTER: &[&str] = &[
+    "printer_style", "printer_look", "printer_interval", "printer_jitter", "printer_turn", "printer_cone", "printer_switch", "printer_fetch",
+    "printer_rest_every", "printer_rest", "printer_mouse_pause", "printer_reach", "printer_crouch", "printer_order", "printer_walk",
+    "printer_inventory", "air_place",
+];
 const EASY_PLACE: &[&str] = &["easy_place", "easy_interval", "easy_air"];
 const SELECTION: &[&str] = &["tool", "tool_mode", "tool_range", "tool_target", "tool_fluids", "tool_hud"];
 
@@ -820,14 +824,28 @@ fn tab_printer(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
         ui.text_fit(r[0], y, r[2], &note, 0xA0A0A0);
     }
     y += 16.0;
-    y += settings_grid(ui, w, PRINTER, [r[0], y, r[2], 0.0], 2) + 4.0;
+    // The settings below, scrolled where the window is too low for them: the presets' row, the
+    // printer's grid, a title and the easy place's grid.
+    let area = [r[0], y, r[2], r[1] + r[3] - y];
+    let content = 24.0 + PRINTER.len().div_ceil(2) as f32 * 24.0 + 4.0 + 13.0 + EASY_PLACE.len().div_ceil(2) as f32 * 24.0 + 24.0;
+    let wd = if content > area[3] { area[2] - 10.0 } else { area[2] };
+    let mut y = ui.scroll_begin("printer", area, content);
+    let half = ((wd - 4.0) / 2.0).floor();
+    let tip = [tr!("menu.printer.preset_tip")];
+    let tip: Vec<&str> = tip.iter().map(String::as_str).collect();
+    if ui.button_tip([r[0], y, half, 20.0], &tr!("menu.printer.preset_calm"), true, &tip) {
+        act(w, &["printer", "preset", "calm"]);
+    }
+    if ui.button_tip([r[0] + half + 4.0, y, wd - half - 4.0, 20.0], &tr!("menu.printer.preset_brisk"), true, &tip) {
+        act(w, &["printer", "preset", "brisk"]);
+    }
+    y += 24.0;
+    y += settings_grid(ui, w, PRINTER, [r[0], y, wd, 0.0], 2) + 4.0;
     ui.text(r[0], y + 2.0, &tr!("setting.easy_place"), 0xFFFFFF);
     y += 13.0;
-    y += settings_grid(ui, w, EASY_PLACE, [r[0], y, r[2], 0.0], 2);
-    // The note at the bottom, where the window leaves room for it.
-    if y <= r[1] + r[3] - 22.0 {
-        ui.text_wrapped(r[0], r[1] + r[3] - 20.0, r[2], &tr!("menu.printer.note"), 0x808080);
-    }
+    y += settings_grid(ui, w, EASY_PLACE, [r[0], y, wd, 0.0], 2);
+    ui.text_wrapped(r[0], y + 4.0, wd, &tr!("menu.printer.note"), 0x808080);
+    ui.scroll_end("printer", area, content);
 }
 
 fn tab_display(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {

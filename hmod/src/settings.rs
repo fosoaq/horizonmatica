@@ -6,6 +6,7 @@
 use crate::store;
 use crate::world::World;
 use crate::ID;
+use horizonmatica_core::human::{Crouch, Human, Look, Order, Style};
 use horizonmatica_core::printer::PrinterSettings;
 use mod_api::{Registrar, SettingSpec};
 
@@ -48,6 +49,8 @@ pub struct Settings {
     pub materials_hud: bool,
     pub printer_on: bool,
     pub printer: PrinterSettings,
+    /// The printer takes blocks from the whole inventory, not only the hotbar.
+    pub printer_inventory: bool,
     /// Redstone's on/off (powered, lit...) counts as a wrong state.
     pub power: bool,
     /// The selection tool: `tool_item` in the main hand sets the area's corners.
@@ -110,7 +113,8 @@ impl Default for Settings {
             hud: true,
             materials_hud: false,
             printer_on: false,
-            printer: PrinterSettings { interval: 3, ..PrinterSettings::default() },
+            printer: PrinterSettings::default(),
+            printer_inventory: true,
             power: true,
             tool: true,
             tool_item: "minecraft:stick".into(),
@@ -156,8 +160,22 @@ pub const SPECS: &[(&str, &str, Kind)] = &[
     ("power", "Redstone on/off counts as wrong", Kind::Toggle(true)),
     ("hud", "Info HUD", Kind::Toggle(true)),
     ("materials_hud", "Material list HUD", Kind::Toggle(false)),
-    ("printer_interval", "Printer: one block every (ticks)", Kind::Range(1.0, 20.0, 1.0, 3.0)),
+    ("printer_style", "Printer style", Kind::Choice(&["legit", "instant"], 0)),
+    ("printer_look", "Printer turns", Kind::Choice(&["camera", "hidden"], 0)),
+    ("printer_interval", "Printer: one block every (ticks)", Kind::Range(1.0, 20.0, 1.0, 5.0)),
+    ("printer_jitter", "Printer: the pause varies by (ticks)", Kind::Range(0.0, 8.0, 1.0, 2.0)),
+    ("printer_turn", "Printer turn speed (degrees a second)", Kind::Range(90.0, 1080.0, 30.0, 330.0)),
+    ("printer_cone", "Printer builds within (degrees)", Kind::Range(60.0, 360.0, 20.0, 200.0)),
+    ("printer_switch", "Printer slot change (ticks)", Kind::Range(0.0, 20.0, 1.0, 5.0)),
+    ("printer_fetch", "Printer: from the inventory (ticks)", Kind::Range(0.0, 60.0, 2.0, 20.0)),
+    ("printer_rest_every", "Printer rests every (blocks)", Kind::Range(0.0, 200.0, 10.0, 40.0)),
+    ("printer_rest", "Printer rests for (ticks)", Kind::Range(10.0, 200.0, 10.0, 30.0)),
+    ("printer_mouse_pause", "Printer waits after your input (ticks)", Kind::Range(0.0, 100.0, 5.0, 20.0)),
     ("printer_reach", "Printer reach", Kind::Range(1.0, 6.0, 0.5, 4.5)),
+    ("printer_crouch", "Printer crouches", Kind::Choice(&["never", "edges", "always"], 1)),
+    ("printer_order", "Printer order", Kind::Choice(&["rows", "nearest"], 0)),
+    ("printer_walk", "Printer builds while you walk", Kind::Toggle(false)),
+    ("printer_inventory", "Printer uses the inventory", Kind::Toggle(true)),
     ("air_place", "Printer air place", Kind::Toggle(false)),
     ("tool", "Selection tool", Kind::Toggle(true)),
     ("tool_mode", "Tool works on", Kind::Choice(&["area", "placement"], 0)),
@@ -275,11 +293,14 @@ pub fn load(w: &World<'_>, printer_on: bool) -> Settings {
         // A session's switch.
         printer_on,
         printer: PrinterSettings {
-            interval: get_number(w, "printer_interval") as u32,
+            // Settings from before the legit style keep nothing of the old pace.
+            interval: if raw(w, "printer_style").is_none() { d.printer.interval } else { get_number(w, "printer_interval") as u32 },
             reach: get_number(w, "printer_reach"),
             air_place: get_bool(w, "air_place"),
+            human: human(w),
             ..d.printer
         },
+        printer_inventory: get_bool(w, "printer_inventory"),
         power: get_bool(w, "power"),
         tool: get_bool(w, "tool"),
         tool_item: store::read_value(w, "tool_item").map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or(d.tool_item),
@@ -317,6 +338,8 @@ pub fn save(w: &World<'_>, s: &Settings) {
     set(w, "printer_interval", &s.printer.interval.to_string());
     set(w, "printer_reach", &s.printer.reach.to_string());
     set(w, "air_place", &s.printer.air_place.to_string());
+    save_human(w, &s.printer.human);
+    set(w, "printer_inventory", &s.printer_inventory.to_string());
     set(w, "power", &s.power.to_string());
     set(w, "tool", &s.tool.to_string());
     store::write_value(w, "tool_item", &s.tool_item);
@@ -329,6 +352,51 @@ pub fn save(w: &World<'_>, s: &Settings) {
     set(w, "easy_place", &s.easy_place.to_string());
     set(w, "easy_interval", &s.easy_interval.to_string());
     set(w, "easy_air", &s.easy_air.to_string());
+}
+
+/// The legit style's hand and pace, as set.
+fn human(w: &World<'_>) -> Human {
+    let n = |key: &str| get_number(w, key) as u32;
+    Human {
+        style: if get_choice(w, "printer_style") == "instant" { Style::Instant } else { Style::Legit },
+        look: if get_choice(w, "printer_look") == "hidden" { Look::Hidden } else { Look::Camera },
+        jitter: n("printer_jitter"),
+        turn_speed: n("printer_turn"),
+        switch_delay: n("printer_switch"),
+        inventory_delay: n("printer_fetch"),
+        rest_every: n("printer_rest_every"),
+        rest_ticks: n("printer_rest"),
+        cone: n("printer_cone"),
+        while_moving: get_bool(w, "printer_walk"),
+        mouse_pause: n("printer_mouse_pause"),
+        crouch: match get_choice(w, "printer_crouch") {
+            "never" => Crouch::Never,
+            "always" => Crouch::Always,
+            _ => Crouch::Edges,
+        },
+        order: if get_choice(w, "printer_order") == "nearest" { Order::Nearest } else { Order::Rows },
+    }
+}
+
+fn save_human(w: &World<'_>, h: &Human) {
+    set(w, "printer_style", if h.style == Style::Instant { "instant" } else { "legit" });
+    set(w, "printer_look", if h.look == Look::Hidden { "hidden" } else { "camera" });
+    set(w, "printer_jitter", &h.jitter.to_string());
+    set(w, "printer_turn", &h.turn_speed.to_string());
+    set(w, "printer_switch", &h.switch_delay.to_string());
+    set(w, "printer_fetch", &h.inventory_delay.to_string());
+    set(w, "printer_rest_every", &h.rest_every.to_string());
+    set(w, "printer_rest", &h.rest_ticks.to_string());
+    set(w, "printer_cone", &h.cone.to_string());
+    set(w, "printer_walk", &h.while_moving.to_string());
+    set(w, "printer_mouse_pause", &h.mouse_pause.to_string());
+    let crouch = match h.crouch {
+        Crouch::Never => "never",
+        Crouch::Always => "always",
+        Crouch::Edges => "edges",
+    };
+    set(w, "printer_crouch", crouch);
+    set(w, "printer_order", if h.order == Order::Nearest { "nearest" } else { "rows" });
 }
 
 /// A face limit as written: `none` (0), a number, or one with k or m (`300k`, `2.5m`).

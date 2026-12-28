@@ -7,6 +7,7 @@
 pub mod area;
 pub mod bitarray;
 pub mod formats;
+pub mod human;
 pub mod materials;
 pub mod nbt;
 pub mod paste;
