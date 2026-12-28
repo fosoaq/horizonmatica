@@ -212,8 +212,8 @@ struct Mesh {
     area: Option<([Option<[i32; 3]>; 2], [i32; 3], Option<Grab>)>,
     save: Option<(Vec<(i32, i32)>, [i32; 3])>,
     frames: Option<(Vec<([i32; 3], [i32; 3], u32, u32)>, [i32; 3])>,
-    /// What the highlights show now: missing, wrong, only this item.
-    marks_key: Option<(bool, bool, Option<String>)>,
+    /// What the highlights show now: missing, wrong, extra, only this item.
+    marks_key: Option<(bool, bool, bool, Option<String>)>,
     marks: HashMap<[i32; 3], (Snap, usize)>,
     marks_count: usize,
     marks_queue: VecDeque<[i32; 3]>,
@@ -221,7 +221,7 @@ struct Mesh {
     cubes: HashMap<StateId, bool>,
 }
 
-type MeshKey = (u64, horizonmatica_core::LayerMode, Mode, bool, bool, bool, bool, u32, bool);
+type MeshKey = (u64, horizonmatica_core::LayerMode, Mode, bool, bool, bool, bool, u32, bool, bool);
 
 thread_local! {
     static MESH: RefCell<Mesh> = RefCell::new(Mesh::default());
@@ -295,7 +295,19 @@ fn rebuild(w: &World<'_>, ops: &dyn GameOps) {
     }
     let Some((key, anchor, boxes, radius, limit)) = runtime::with(|s| {
         let st = &s.settings;
-        let key: MeshKey = (s.rev, s.layer, st.mode, st.show_extra, st.show_wrong, st.strict, st.power, st.alpha.to_bits(), st.hide_fluids);
+        // Extras the highlights mark aren't boxed as well; dig mode shows nothing else.
+        let key: MeshKey = (
+            s.rev,
+            s.layer,
+            st.mode,
+            st.show_extra && !st.marks_extra(),
+            st.show_wrong,
+            st.strict,
+            st.power,
+            st.alpha.to_bits(),
+            st.hide_fluids,
+            st.dig,
+        );
         let boxes: Vec<_> = s.slots.iter().filter(|x| x.shown).map(|x| x.placement.bounds()).collect();
         // Positions are relative to the placements' corner, else (only an area) the area's.
         let anchor = s
@@ -433,7 +445,10 @@ fn build_section(w: &World<'_>, ops: &dyn GameOps, k: [i32; 3]) -> Vec<Vertex> {
     runtime::with(|s| {
         let Some((lo, hi)) = s.shown_bounds() else { return };
         let ghost_alpha = (s.settings.alpha.clamp(0.05, 1.0) * 255.0) as u32;
-        let (mode, show_extra, show_wrong) = (s.settings.mode, s.settings.show_extra, s.settings.show_wrong);
+        let st = &s.settings;
+        // Extras the highlights mark are left out here; dig mode shows nothing else.
+        let (mode, dig) = (st.mode, st.dig);
+        let (show_extra, show_wrong) = (st.show_extra && !st.marks_extra(), st.show_wrong && !st.dig);
         let hide_fluids = s.settings.hide_fluids;
         let layer = s.layer;
         let a = [0, 1, 2].map(|i| (k[i] * 16).max(lo[i]));
@@ -452,7 +467,7 @@ fn build_section(w: &World<'_>, ops: &dyn GameOps, k: [i32; 3]) -> Vec<Vertex> {
         let mut shows = vec![UNKNOWN; 18 * 18 * 18];
         let class = |status: Status, res: &Resolved| -> u8 {
             match res.id {
-                Some(id) if mode == Mode::Ghost && status == Status::Missing => {
+                Some(id) if !dig && mode == Mode::Ghost && status == Status::Missing => {
                     if solid_cube(ops, id) {
                         CUBE
                     } else if res.fluid != 0 && !hide_fluids {
@@ -491,6 +506,7 @@ fn build_section(w: &World<'_>, ops: &dyn GameOps, k: [i32; 3]) -> Vec<Vertex> {
                     let mut cube = false;
                     match status {
                         Status::Correct => {}
+                        Status::Missing if dig => {}
                         Status::Missing => {
                             let start = quads.len();
                             if mode == Mode::Ghost
@@ -623,11 +639,12 @@ fn marks_step(w: &World<'_>, ops: &dyn GameOps) {
     }
     let start = Instant::now();
     let (key, boxes) = runtime::with(|s| {
-        let key = (s.settings.highlight_missing, s.settings.highlight_wrong, s.highlight_item.clone());
+        let st = &s.settings;
+        let key = (st.marks_missing(), st.marks_wrong(), st.marks_extra(), s.highlight_item.clone());
         let boxes: Vec<_> = s.slots.iter().filter(|x| x.shown).map(|x| x.placement.bounds()).collect();
         (key, boxes)
     });
-    let on = key.0 || key.1;
+    let on = key.0 || key.1 || key.2;
     let changed = mesh(|m| {
         let changed = m.marks_key.as_ref() != Some(&key);
         if changed {
@@ -731,7 +748,7 @@ fn build_marks(w: &World<'_>, ops: &dyn GameOps, k: [i32; 3]) -> (Vec<Vertex>, u
     let mut count = 0;
     runtime::with(|s| {
         let Some((lo, hi)) = s.shown_bounds() else { return };
-        let (missing, wrong) = (s.settings.highlight_missing, s.settings.highlight_wrong);
+        let (missing, wrong, extra) = (s.settings.marks_missing(), s.settings.marks_wrong(), s.settings.marks_extra());
         let hide_fluids = s.settings.hide_fluids;
         let only = s.highlight_item.clone();
         let layer = s.layer;
@@ -749,12 +766,16 @@ fn build_marks(w: &World<'_>, ops: &dyn GameOps, k: [i32; 3]) -> (Vec<Vertex>, u
                         Status::Missing if missing => 0x8033_B3E6u32,
                         Status::WrongBlock if wrong => 0x80FF_3333,
                         Status::WrongState if wrong => 0x80FF_9010,
+                        Status::Extra if extra => 0x80FF_4CE6,
                         _ => continue,
                     };
                     if hide_fluids && res.fluid != 0 {
                         continue;
                     }
-                    if let Some(only) = &only {
+                    // An item picked in the list is about blocks to place, not blocks to break.
+                    if status != Status::Extra
+                        && let Some(only) = &only
+                    {
                         let wanted = s.state_of(at).clone();
                         if runtime::item_for(w, s, &wanted).as_ref() != Some(only) {
                             continue;

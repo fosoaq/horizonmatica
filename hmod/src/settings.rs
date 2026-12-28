@@ -38,6 +38,11 @@ pub struct Settings {
     pub highlight_missing: bool,
     /// Wrong blocks and wrong states too.
     pub highlight_wrong: bool,
+    /// Extra blocks (the schematic wants air, the world has a block) too: what is to break.
+    pub highlight_extra: bool,
+    /// Dig mode: only the extra blocks show, marked through everything; missing and wrong are
+    /// left out of the overlay and the highlights until it is off.
+    pub dig: bool,
     pub strict: bool,
     pub hud: bool,
     pub materials_hud: bool,
@@ -69,6 +74,21 @@ pub struct Settings {
     pub easy_air: bool,
 }
 
+impl Settings {
+    /// Missing blocks are marked through everything.
+    pub fn marks_missing(&self) -> bool {
+        self.highlight_missing && !self.dig
+    }
+    /// Wrong blocks and states are marked through everything.
+    pub fn marks_wrong(&self) -> bool {
+        self.highlight_wrong && !self.dig
+    }
+    /// Extra blocks are marked through everything (dig mode always does).
+    pub fn marks_extra(&self) -> bool {
+        self.highlight_extra || self.dig
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -84,6 +104,8 @@ impl Default for Settings {
             show_wrong: true,
             highlight_missing: false,
             highlight_wrong: false,
+            highlight_extra: false,
+            dig: false,
             strict: false,
             hud: true,
             materials_hud: false,
@@ -128,6 +150,8 @@ pub const SPECS: &[(&str, &str, Kind)] = &[
     ("show_wrong", "Show wrong blocks", Kind::Toggle(true)),
     ("highlight_missing", "Highlight missing blocks", Kind::Toggle(false)),
     ("highlight_wrong", "Highlight wrong blocks", Kind::Toggle(false)),
+    ("highlight_extra", "Highlight extra blocks", Kind::Toggle(false)),
+    ("dig", "Dig mode (only the blocks to break)", Kind::Toggle(false)),
     ("strict", "Strict states", Kind::Toggle(false)),
     ("power", "Redstone on/off counts as wrong", Kind::Toggle(true)),
     ("hud", "Info HUD", Kind::Toggle(true)),
@@ -243,6 +267,8 @@ pub fn load(w: &World<'_>, printer_on: bool) -> Settings {
         show_wrong: get_bool(w, "show_wrong"),
         highlight_missing: get_bool(w, "highlight_missing"),
         highlight_wrong: get_bool(w, "highlight_wrong"),
+        highlight_extra: get_bool(w, "highlight_extra"),
+        dig: get_bool(w, "dig"),
         strict: get_bool(w, "strict"),
         hud: get_bool(w, "hud"),
         materials_hud: get_bool(w, "materials_hud"),
@@ -283,6 +309,8 @@ pub fn save(w: &World<'_>, s: &Settings) {
     set(w, "show_wrong", &s.show_wrong.to_string());
     set(w, "highlight_missing", &s.highlight_missing.to_string());
     set(w, "highlight_wrong", &s.highlight_wrong.to_string());
+    set(w, "highlight_extra", &s.highlight_extra.to_string());
+    set(w, "dig", &s.dig.to_string());
     set(w, "strict", &s.strict.to_string());
     set(w, "hud", &s.hud.to_string());
     set(w, "materials_hud", &s.materials_hud.to_string());

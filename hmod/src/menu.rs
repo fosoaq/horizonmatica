@@ -132,7 +132,7 @@ fn file_info_cached(dir: &std::path::Path, name: &str, key: &str) -> Option<Resu
 /// The settings of each part of the menu (registered settings, `settings::SPECS`).
 const DISPLAY: &[&str] = &[
     "render", "through", "mode", "alpha", "radius_view", "hide_fluids", "placement_boxes", "show_extra", "show_wrong",
-    "highlight_missing", "highlight_wrong", "strict", "power",
+    "highlight_missing", "highlight_wrong", "highlight_extra", "dig", "strict", "power",
 ];
 const HUD: &[&str] = &["hud", "materials_hud"];
 const PRINTER: &[&str] = &["printer_interval", "printer_reach", "air_place"];
@@ -870,24 +870,35 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
     };
     ui.text_fit(r[0], r[1] + 6.0, r[2] - bw - copy_w - 12.0, &summary, 0xE0E0E0);
     // The highlights: what they mark, and a row of the list below picks one item.
-    let (missing, wrong, only) = runtime::with(|s| (s.settings.highlight_missing, s.settings.highlight_wrong, s.highlight_item.clone()));
+    let (missing, wrong, extra, dig, only) = runtime::with(|s| {
+        let st = &s.settings;
+        (st.marks_missing(), st.marks_wrong(), st.marks_extra(), st.dig, s.highlight_item.clone())
+    });
     let title = tr!("menu.mat.highlight");
     ui.text(r[0], r[1] + 30.0, &title, 0xE0E0E0);
     let tip = tr!("menu.mat.highlight_tip");
     let (missing_label, wrong_label) = (tr!("menu.mat.missing", on_off(missing)), tr!("menu.mat.wrong", on_off(wrong)));
+    let extra_label = tr!("menu.mat.extra", on_off(extra));
     let x1 = r[0] + (ui.text_width(&title) + 6.0).max(52.0);
-    let w1 = (ui.text_width(&missing_label) + 14.0).max(86.0);
-    let w2 = (ui.text_width(&wrong_label) + 14.0).max(80.0);
-    if ui.button_tip([x1, r[1] + 24.0, w1, 20.0], &missing_label, true, &[&tip]) {
+    let w1 = (ui.text_width(&missing_label) + 14.0).max(80.0);
+    let w2 = (ui.text_width(&wrong_label) + 14.0).max(72.0);
+    let w3 = (ui.text_width(&extra_label) + 14.0).max(68.0);
+    if ui.button_tip([x1, r[1] + 24.0, w1, 20.0], &missing_label, !dig, &[&tip]) {
         runtime::with(|s| s.settings.highlight_missing = !s.settings.highlight_missing);
         runtime::save_settings(w);
     }
-    if ui.button_tip([x1 + w1 + 4.0, r[1] + 24.0, w2, 20.0], &wrong_label, true, &[&tip]) {
+    if ui.button_tip([x1 + w1 + 4.0, r[1] + 24.0, w2, 20.0], &wrong_label, !dig, &[&tip]) {
         runtime::with(|s| s.settings.highlight_wrong = !s.settings.highlight_wrong);
         runtime::save_settings(w);
     }
+    let extra_tip = [tr!("menu.mat.extra_tip_1"), tr!("menu.mat.extra_tip_2")];
+    let extra_tip: Vec<&str> = extra_tip.iter().map(String::as_str).collect();
+    if ui.button_tip([x1 + w1 + w2 + 8.0, r[1] + 24.0, w3, 20.0], &extra_label, !dig, &extra_tip) {
+        runtime::with(|s| s.settings.highlight_extra = !s.settings.highlight_extra);
+        runtime::save_settings(w);
+    }
     let shown = only.as_deref().map_or_else(|| tr!("menu.mat.all_items"), runtime::pretty_item);
-    let x3 = x1 + w1 + w2 + 8.0;
+    let x3 = x1 + w1 + w2 + w3 + 12.0;
     if ui.button_tip([x3, r[1] + 24.0, r[0] + r[2] - x3, 20.0], &shown, only.is_some(), &[&tr!("menu.mat.only_tip")]) {
         runtime::with(|s| s.highlight_item = None);
     }
@@ -937,6 +948,9 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
             runtime::with(|s| {
                 let again = s.highlight_item.as_deref() == Some(m.item.as_str());
                 s.highlight_item = (!again).then(|| m.item.clone());
+                if !again {
+                    s.settings.dig = false;
+                }
                 if !again && !s.settings.highlight_wrong {
                     s.settings.highlight_missing = true;
                 }

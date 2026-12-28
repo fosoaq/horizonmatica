@@ -860,7 +860,8 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
     ("layer", &["all", "up", "down", "here", "above", "below", "range"], Some("y")),
     ("render", &["on", "off"], None),
     ("through", &["on", "off"], None),
-    ("highlight", &["missing", "wrong", "item", "off"], None),
+    ("highlight", &["missing", "wrong", "extra", "item", "off"], None),
+    ("dig", &["on", "off"], None),
     ("mode", &["ghost", "boxes"], None),
     ("radius", &["view"], Some("blocks")),
     ("faces", &["300k", "1m", "2m", "5m", "10m", "none"], Some("number")),
@@ -875,7 +876,9 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
 
 /// `/hm help`'s lines (the commands' words stay English; what they do is translated).
 fn help_lines() -> Vec<String> {
-    (1..=13).map(|i| tr!(&format!("help.{i}"))).collect()
+    let mut lines: Vec<String> = (1..=13).map(|i| tr!(&format!("help.{i}"))).collect();
+    lines.extend([tr!("help.highlight_extra"), tr!("help.dig")]);
+    lines
 }
 
 /// Runs `/horizonmatica …`; true when the command was ours.
@@ -1329,10 +1332,12 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     Some("off") => {
                         s.settings.highlight_missing = false;
                         s.settings.highlight_wrong = false;
+                        s.settings.highlight_extra = false;
                         s.highlight_item = None;
                     }
                     Some("missing") => s.settings.highlight_missing = on_off(rest.get(1), s.settings.highlight_missing)?,
                     Some("wrong") => s.settings.highlight_wrong = on_off(rest.get(1), s.settings.highlight_wrong)?,
+                    Some("extra") => s.settings.highlight_extra = on_off(rest.get(1), s.settings.highlight_extra)?,
                     Some("item") => match rest[1..].join("_").to_lowercase().as_str() {
                         "" | "all" | "none" => s.highlight_item = None,
                         name => {
@@ -1341,6 +1346,8 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                                 return Err(tr!("err.not_in_list", item_name(&item)));
                             }
                             s.highlight_item = Some(item);
+                            // Blocks to place, so not the dig view.
+                            s.settings.dig = false;
                             if !s.settings.highlight_wrong {
                                 s.settings.highlight_missing = true;
                             }
@@ -1349,6 +1356,14 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     Some(v) => return Err(tr!("err.highlight", v)),
                 }
                 Ok(highlight_text(s))
+            })?;
+            save_settings(w);
+            Ok(vec![line])
+        }
+        "dig" => {
+            let line = with(|s| -> Result<String, String> {
+                s.settings.dig = on_off(rest.first(), s.settings.dig)?;
+                Ok(if s.settings.dig { tr!("chat.dig_on") } else { tr!("chat.dig_off") })
             })?;
             save_settings(w);
             Ok(vec![line])
@@ -2296,11 +2311,19 @@ fn count_level(w: &World<'_>, s: &mut State, y: i32, wanted: &BlockState, missin
 
 /// What the highlights show, in words.
 pub fn highlight_text(s: &State) -> String {
-    let what = match (s.settings.highlight_missing, s.settings.highlight_wrong) {
-        (false, false) => return tr!("hl.off"),
-        (true, false) => tr!("hl.missing"),
-        (false, true) => tr!("hl.wrong"),
-        (true, true) => tr!("hl.both"),
+    let st = &s.settings;
+    if st.dig {
+        return tr!("hl.dig");
+    }
+    let what = match (st.marks_missing(), st.marks_wrong(), st.marks_extra()) {
+        (false, false, false) => return tr!("hl.off"),
+        (true, false, false) => tr!("hl.missing"),
+        (false, true, false) => tr!("hl.wrong"),
+        (true, true, false) => tr!("hl.both"),
+        (false, false, true) => tr!("hl.extra"),
+        (true, false, true) => tr!("hl.missing_extra"),
+        (false, true, true) => tr!("hl.wrong_extra"),
+        (true, true, true) => tr!("hl.all_kinds"),
     };
     match &s.highlight_item {
         Some(item) => tr!("hl.only", what, item_name(item)),
@@ -2422,7 +2445,7 @@ pub fn hud_lines(w: &World<'_>) -> Vec<(String, u32)> {
                 l.push((s.easy_note.clone(), 0xAAAAAA));
             }
         }
-        if s.settings.highlight_missing || s.settings.highlight_wrong {
+        if s.settings.marks_missing() || s.settings.marks_wrong() || s.settings.marks_extra() {
             l.push((highlight_text(s), 0x55FFFF));
         }
         if let Some(d) = area {
