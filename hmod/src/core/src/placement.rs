@@ -141,6 +141,16 @@ impl Placement {
         self.revision += 1;
     }
 
+    /// Other palettes for the regions (blocks replaced), each as long as the one it stands for.
+    pub fn set_palettes(&mut self, palettes: Vec<Vec<BlockState>>) {
+        for (region, palette) in self.schematic.regions.iter_mut().zip(palettes) {
+            if palette.len() == region.palette.len() {
+                region.palette = palette;
+            }
+        }
+        self.update();
+    }
+
     pub fn set_origin(&mut self, origin: [i32; 3]) -> Result<(), String> {
         self.set(origin, self.mirror, self.rotation)
     }

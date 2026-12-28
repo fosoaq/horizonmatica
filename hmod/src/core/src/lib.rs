@@ -7,10 +7,13 @@
 pub mod area;
 pub mod bitarray;
 pub mod formats;
+pub mod human;
 pub mod materials;
 pub mod nbt;
+pub mod paste;
 pub mod placement;
 pub mod printer;
+pub mod replace;
 pub mod schematic;
 pub mod transform;
 pub mod verify;

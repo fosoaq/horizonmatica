@@ -87,6 +87,19 @@ pub trait Hands {
     fn release_use(&mut self);
     /// The use button is held.
     fn use_held(&self) -> bool;
+    /// The game, to change it (the mod API's calls that take it mutably).
+    fn host_mut(&mut self) -> &mut dyn ClientHost;
+    /// The player's permission level as the server told it (2 and up: commands like `/fill`).
+    fn permission_level(&self) -> u8;
+    /// The block the game's own use button goes to, whatever the crosshair is on (None: the
+    /// crosshair's again).
+    fn force_hit(&mut self, hit: Option<&Hit>);
+    /// Tells the server the player looks along `yaw`/`pitch`; the camera doesn't move.
+    fn send_look(&mut self, yaw: f32, pitch: f32);
+    /// The player crouches (the key held or toggled).
+    fn crouching(&self) -> bool;
+    /// The player holds a mouse button (attack or use).
+    fn buttons_held(&self) -> bool;
 }
 
 /// What the hands remember between ticks.
@@ -122,23 +135,23 @@ fn now() -> u64 {
     runtime::with(|s| s.ticks)
 }
 
-fn status_at(h: &dyn Hands, p: [i32; 3]) -> Option<(Status, BlockState)> {
+pub(crate) fn status_at(h: &dyn Hands, p: [i32; 3]) -> Option<(Status, BlockState)> {
     let w = World::new(h.host());
     runtime::with(|s| runtime::status_at(&w, s, p))
 }
 
-fn item_for(h: &dyn Hands, wanted: &BlockState) -> Option<String> {
+pub(crate) fn item_for(h: &dyn Hands, wanted: &BlockState) -> Option<String> {
     let w = World::new(h.host());
     runtime::with(|s| runtime::item_for(&w, s, wanted))
 }
 
-fn wanted_id(h: &dyn Hands, wanted: &BlockState) -> Option<StateId> {
+pub(crate) fn wanted_id(h: &dyn Hands, wanted: &BlockState) -> Option<StateId> {
     let w = World::new(h.host());
     runtime::with(|s| runtime::wanted_id(&w, s, wanted))
 }
 
 /// The block in the world at `p` with its properties.
-fn actual(h: &dyn Hands, p: [i32; 3]) -> Option<BlockState> {
+pub(crate) fn actual(h: &dyn Hands, p: [i32; 3]) -> Option<BlockState> {
     let w = World::new(h.host());
     let id = w.block(p)?;
     Some(runtime::with(|s| s.blocks.state(&w, id)))
@@ -153,12 +166,12 @@ fn loaded(h: &dyn Hands, p: [i32; 3]) -> bool {
     World::new(h.host()).loaded(p)
 }
 
-fn held(h: &dyn Hands) -> Option<String> {
+pub(crate) fn held(h: &dyn Hands) -> Option<String> {
     h.slot_item(h.selected())
 }
 
 /// Minecraft's yaw and pitch facing from `eye` towards `at`.
-fn yaw_pitch(eye: [f64; 3], at: [f64; 3]) -> (f32, f32) {
+pub(crate) fn yaw_pitch(eye: [f64; 3], at: [f64; 3]) -> (f32, f32) {
     let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
     let horizontal = (d[0] * d[0] + d[2] * d[2]).sqrt();
     ((-d[0]).atan2(d[2]).to_degrees() as f32, (-d[1]).atan2(horizontal).to_degrees() as f32)
@@ -173,6 +186,7 @@ pub fn tick(h: &mut dyn Hands) {
     }
     printer_step(h);
     easy_place_step(h);
+    crate::paste::step(h);
 }
 
 /// Blocks whose use would open a screen or change them, which the printer must not click.
@@ -198,7 +212,7 @@ fn interactive(name: &str) -> bool {
 
 /// What the printer does at a spot.
 #[derive(Clone, Debug)]
-enum Job {
+pub(crate) enum Job {
     /// Place the missing block.
     Place,
     /// Click the block that is there with more of its item (half slab to double, candles...).
@@ -208,26 +222,22 @@ enum Job {
 }
 
 /// A click: the look the server is told, where it lands, and whether it is made sneaking.
-struct Click {
-    yaw: f32,
-    pitch: f32,
-    hit: Hit,
-    sneak: bool,
+pub(crate) struct Click {
+    pub(crate) yaw: f32,
+    pub(crate) pitch: f32,
+    pub(crate) hit: Hit,
+    pub(crate) sneak: bool,
 }
 
-fn printer_step(h: &mut dyn Hands) {
+/// A block the printer has to see to: redstone's order, whether only air place reaches it, its
+/// height, whether the hand holds something else, its place in the search, where, what is wanted
+/// and what to do.
+pub(crate) type Todo = (u8, bool, i32, bool, usize, [i32; 3], BlockState, Job);
+
+/// Everything there is to do in reach in the order to do it, and why some of it waits. `sneak`:
+/// whether a click is made sneaking (chests and doors can be clicked then).
+pub(crate) fn print_jobs(h: &mut dyn Hands, eye: [f64; 3], reach: f64, settings: &printer::PrinterSettings, air_place: bool, sneak: bool) -> (Vec<Todo>, String) {
     let now = now();
-    // On a server, the click went out in an earlier tick: give it the player's real look back.
-    if mind(|m| m.server_look.is_some_and(|t| t < now)) {
-        mind(|m| m.server_look = None);
-        h.restore_look();
-    }
-    let (on, settings) = runtime::with(|s| (s.settings.printer_on && s.slots.iter().any(|x| x.shown) && !s.moving, s.settings.printer));
-    if !on || !h.playing() || now < mind(|m| m.next_print) {
-        return;
-    }
-    let Some(eye) = h.eye() else { return };
-    let reach = settings.reach.min(h.reach());
     let layer = runtime::with(|s| s.layer);
     let feet = [eye[0].floor() as i32, (eye[1] - 1.62).floor() as i32, eye[2].floor() as i32];
 
@@ -278,12 +288,12 @@ fn printer_step(h: &mut dyn Hands) {
                     }
                 }
                 // No real block with a face in view: without air place it can only wait for one.
-                needs_air = !has_support(h, eye, reach, p, &wanted);
-                if needs_air && !settings.air_place {
+                needs_air = !has_support(h, eye, reach, p, &wanted, sneak);
+                if needs_air && !air_place {
                     unsupported += 1;
                     if pillar.is_none()
                         && let Some(axis) = wanted.prop("axis")
-                        && has_support(h, eye, reach, p, &BlockState::air())
+                        && has_support(h, eye, reach, p, &BlockState::air(), sneak)
                     {
                         pillar = Some(tr!("printer.axis", item_name(&wanted.name), p[0], p[1], p[2], axis));
                     }
@@ -318,7 +328,7 @@ fn printer_step(h: &mut dyn Hands) {
     // and in each layer what the hand already holds (a change of hand costs a tick), nearest first.
     jobs.sort_by_key(|(class, needs_air, y, other_item, order, ..)| (*class, *needs_air, *y, *other_item, *order));
 
-    let mut note = waiting.or(pillar).unwrap_or_else(|| {
+    let note = waiting.or(pillar).unwrap_or_else(|| {
         if unsupported > 0 {
             tr!("printer.unsupported", unsupported)
         } else if stuck > 0 {
@@ -327,6 +337,28 @@ fn printer_step(h: &mut dyn Hands) {
             String::new()
         }
     });
+    (jobs, note)
+}
+
+fn printer_step(h: &mut dyn Hands) {
+    let now = now();
+    // On a server, the click went out in an earlier tick: give it the player's real look back.
+    if mind(|m| m.server_look.is_some_and(|t| t < now)) {
+        mind(|m| m.server_look = None);
+        h.restore_look();
+    }
+    let (on, settings) = runtime::with(|s| (s.settings.printer_on && s.slots.iter().any(|x| x.shown) && !s.moving, s.settings.printer));
+    // The legit style turns the view and clicks with the game's own button (`legit.rs`).
+    if crate::legit::step(h, on, &settings) {
+        return;
+    }
+    if !on || !h.playing() || now < mind(|m| m.next_print) {
+        return;
+    }
+    let Some(eye) = h.eye() else { return };
+    let reach = settings.reach.min(h.reach());
+    let sneak = !h.remote();
+    let (jobs, mut note) = print_jobs(h, eye, reach, &settings, settings.air_place, sneak);
     let deadline = Instant::now() + PRINT_BUDGET;
     for (.., p, wanted, job) in jobs {
         if Instant::now() > deadline {
@@ -645,15 +677,18 @@ fn do_click(h: &mut dyn Hands, click: &Click) -> Result<(), String> {
 }
 
 /// Whether `item` can be put in hand: it is in the hotbar, or the player is in creative.
-fn can_take(h: &dyn Hands, item: &str) -> Result<(), String> {
+pub(crate) fn can_take(h: &dyn Hands, item: &str) -> Result<(), String> {
     if h.creative() || (0..9).any(|i| h.slot_item(i).as_deref() == Some(item)) {
+        return Ok(());
+    }
+    if runtime::with(|s| s.settings.printer_inventory) && (9..36).any(|i| h.slot_item(i).as_deref() == Some(item)) {
         return Ok(());
     }
     Err(if (9..36).any(|i| h.slot_item(i).as_deref() == Some(item)) { tr!("hand.not_hotbar") } else { tr!("hand.none") })
 }
 
 /// What the game side (`take_in_hand`, which can't reach the texts) said, in words.
-fn hand_error(e: String) -> String {
+pub(crate) fn hand_error(e: String) -> String {
     match e.as_str() {
         "none carried" => tr!("hand.none"),
         "the inventory can't be changed right now" => tr!("hand.busy"),
@@ -663,15 +698,14 @@ fn hand_error(e: String) -> String {
 
 /// Whether the block at `support` can be clicked to place against it. Sneaking lets chests, doors
 /// and the like be clicked without opening them.
-fn clickable(h: &dyn Hands, support: [i32; 3], sneak: bool) -> bool {
+pub(crate) fn clickable(h: &dyn Hands, support: [i32; 3], sneak: bool) -> bool {
     let f = h.facts(support);
     !(f.air || f.replaceable || f.no_outline || (!sneak && interactive(&f.name)))
 }
 
 /// Whether a real neighbour of `p` shows the eye a face to click. On a server the click isn't
 /// made sneaking.
-fn has_support(h: &dyn Hands, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: &BlockState) -> bool {
-    let sneak = !h.remote();
+fn has_support(h: &dyn Hands, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: &BlockState, sneak: bool) -> bool {
     let open = h.facts(p).air;
     printer::FACES.iter().any(|&f| {
         (!open || (printer::face_fits(wanted, f) && printer::face_in_view(eye, reach, p, f))) && clickable(h, [p[0] + f[0], p[1] + f[1], p[2] + f[2]], sneak)
@@ -680,7 +714,7 @@ fn has_support(h: &dyn Hands, eye: [f64; 3], reach: f64, p: [i32; 3], wanted: &B
 
 /// What decides whether a block can be placed from here: where the eye is (to a quarter block), the
 /// spot and its neighbours, and what is wanted there.
-fn stuck_key(h: &dyn Hands, eye: [f64; 3], p: [i32; 3], wanted: &BlockState) -> u64 {
+pub(crate) fn stuck_key(h: &dyn Hands, eye: [f64; 3], p: [i32; 3], wanted: &BlockState) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hs = std::collections::hash_map::DefaultHasher::new();
     eye.map(|v| (v * 4.0).floor() as i64).hash(&mut hs);
@@ -698,7 +732,7 @@ fn stuck_key(h: &dyn Hands, eye: [f64; 3], p: [i32; 3], wanted: &BlockState) -> 
 /// Puts `item` in hand from the hotbar. In creative only the hotbar is used: an empty slot, or
 /// one whose item the schematic doesn't need any more, or the one the printer used longest ago,
 /// gets the item. Whether the hand changed.
-fn select(h: &mut dyn Hands, item: &str) -> Result<bool, String> {
+pub(crate) fn select(h: &mut dyn Hands, item: &str) -> Result<bool, String> {
     let now = now();
     can_take(h, item)?;
     if let Some(i) = (0..9).find(|&i| h.slot_item(i).as_deref() == Some(item)) {
@@ -706,6 +740,13 @@ fn select(h: &mut dyn Hands, item: &str) -> Result<bool, String> {
         h.select(i);
         mind(|m| m.hotbar_used[i] = now);
         return Ok(changed);
+    }
+    // In survival from the inventory, as the game's pick block swaps it into the hotbar.
+    if !h.creative() {
+        h.take_in_hand(item)?;
+        let i = h.selected();
+        mind(|m| m.hotbar_used[i.min(8)] = now);
+        return Ok(true);
     }
     let needed: HashSet<String> = runtime::with(|s| {
         let Some(slot) = s.sel() else { return HashSet::new() };
@@ -727,7 +768,7 @@ fn select(h: &mut dyn Hands, item: &str) -> Result<bool, String> {
 
 /// What a click may place, for [`would_place`] to accept it.
 #[derive(Clone, Copy)]
-enum PlacementStage {
+pub(crate) enum PlacementStage {
     /// The printer's first click into an empty cell: the wanted block, or the start of a stack
     /// that more clicks finish (half a double slab, one of three candles...).
     PrinterFirst,
@@ -740,7 +781,7 @@ enum PlacementStage {
 /// Asks the game's own placement what a click would place; whether that is (on the way to)
 /// `wanted` at `p`.
 #[allow(clippy::too_many_arguments)]
-fn would_place(h: &mut dyn Hands, p: [i32; 3], wanted: &BlockState, wanted_id: StateId, item: &str, hit: &Hit, yaw: f32, pitch: f32, sneak: bool, stage: PlacementStage) -> bool {
+pub(crate) fn would_place(h: &mut dyn Hands, p: [i32; 3], wanted: &BlockState, wanted_id: StateId, item: &str, hit: &Hit, yaw: f32, pitch: f32, sneak: bool, stage: PlacementStage) -> bool {
     let Some((pos, state)) = h.placement(hit, yaw, pitch, sneak, item) else { return false };
     if pos != p {
         return false;
@@ -758,7 +799,7 @@ fn would_place(h: &mut dyn Hands, p: [i32; 3], wanted: &BlockState, wanted_id: S
     }
 }
 
-fn face_axes(f: [i32; 3]) -> (usize, usize, usize) {
+pub(crate) fn face_axes(f: [i32; 3]) -> (usize, usize, usize) {
     let axis = f.iter().position(|&v| v != 0).unwrap_or(1);
     let (u, v) = match axis {
         0 => (1, 2),

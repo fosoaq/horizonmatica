@@ -25,6 +25,8 @@ struct Scan {
     index: u64,
     tally: Tally,
     missing: BTreeMap<String, u64>,
+    /// What the placement needs and lacks, level by level (for the layers shown).
+    levels: materials::Levels,
     unloaded: u64,
 }
 
@@ -95,6 +97,8 @@ pub struct State {
     tally_of: u64,
     tally: Option<Tally>,
     pub missing: BTreeMap<String, u64>,
+    /// The verifier's last full count level by level: the material list of the layers shown.
+    pub levels: materials::Levels,
     unloaded: u64,
     /// Palette entry (slot id, region, index) -> what the game makes of it, for `resolved_rev`.
     resolved: HashMap<(u64, usize, u32), Resolved>,
@@ -408,7 +412,7 @@ fn restore_step(w: &World<'_>) {
 
 // ---------------------------------------------------------------- block lookups
 
-fn reset_caches(s: &mut State) {
+pub(crate) fn reset_caches(s: &mut State) {
     // Keyed by palette index and checked only against the placement's revision, which a new
     // placement starts again at 0: without this a new schematic shows the old one's blocks.
     s.resolved.clear();
@@ -417,6 +421,7 @@ fn reset_caches(s: &mut State) {
     s.scan = Scan::default();
     s.tally = None;
     s.missing.clear();
+    s.levels = materials::Levels::default();
     s.unloaded = 0;
     s.recent.clear();
     s.stuck.clear();
@@ -476,7 +481,7 @@ pub fn quick_status(w: &World<'_>, s: &mut State, p: [i32; 3]) -> Option<(Status
 }
 
 /// The verdict at `p` against the placement in slot `slot` alone (shown or not).
-fn quick_status_in(w: &World<'_>, s: &mut State, slot: usize, p: [i32; 3]) -> Option<(Status, Ref, Resolved)> {
+pub(crate) fn quick_status_in(w: &World<'_>, s: &mut State, slot: usize, p: [i32; 3]) -> Option<(Status, Ref, Resolved)> {
     let r = s.slots.get(slot)?.placement.wanted_ref(p)?;
     judge(w, s, p, (slot, r))
 }
@@ -509,7 +514,7 @@ pub fn status_at(w: &World<'_>, s: &mut State, p: [i32; 3]) -> Option<(Status, B
 // ---------------------------------------------------------------- loading
 
 /// Counts every item a placement needs (once per load).
-fn count_totals(w: &World<'_>, s: &mut State, p: &Placement, histograms: &[Vec<u64>]) -> BTreeMap<String, u64> {
+pub(crate) fn count_totals(w: &World<'_>, s: &mut State, p: &Placement, histograms: &[Vec<u64>]) -> BTreeMap<String, u64> {
     let mut counts: BTreeMap<String, u64> = BTreeMap::new();
     for (ri, histogram) in histograms.iter().enumerate() {
         let palette = &p.palettes()[ri];
@@ -855,22 +860,27 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
     ("layer", &["all", "up", "down", "here", "above", "below", "range"], Some("y")),
     ("render", &["on", "off"], None),
     ("through", &["on", "off"], None),
-    ("highlight", &["missing", "wrong", "item", "off"], None),
+    ("highlight", &["missing", "wrong", "extra", "item", "off"], None),
+    ("dig", &["on", "off"], None),
     ("mode", &["ghost", "boxes"], None),
     ("radius", &["view"], Some("blocks")),
     ("faces", &["300k", "1m", "2m", "5m", "10m", "none"], Some("number")),
     ("fluids", &["on", "off"], None),
     ("info", &[], None),
     ("materials", &["on", "off", "copy"], None),
-    ("printer", &["on", "off", "speed", "reach", "air"], None),
+    ("printer", &["on", "off", "speed", "reach", "air", "style", "look", "preset", "inventory"], None),
     ("easyplace", &["on", "off", "every", "air"], None),
+    ("paste", &["replace", "cancel", "status", "speed"], None),
+    ("replace", &["undo", "reset", "save"], Some("block block")),
     ("folder", &[], None),
     ("credits", &[], None),
 ];
 
 /// `/hm help`'s lines (the commands' words stay English; what they do is translated).
 fn help_lines() -> Vec<String> {
-    (1..=13).map(|i| tr!(&format!("help.{i}"))).collect()
+    let mut lines: Vec<String> = (1..=13).map(|i| tr!(&format!("help.{i}"))).collect();
+    lines.extend([tr!("help.highlight_extra"), tr!("help.dig"), tr!("help.printer_legit"), tr!("help.paste"), tr!("help.replace")]);
+    lines
 }
 
 /// Runs `/horizonmatica …`; true when the command was ours.
@@ -1324,10 +1334,12 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     Some("off") => {
                         s.settings.highlight_missing = false;
                         s.settings.highlight_wrong = false;
+                        s.settings.highlight_extra = false;
                         s.highlight_item = None;
                     }
                     Some("missing") => s.settings.highlight_missing = on_off(rest.get(1), s.settings.highlight_missing)?,
                     Some("wrong") => s.settings.highlight_wrong = on_off(rest.get(1), s.settings.highlight_wrong)?,
+                    Some("extra") => s.settings.highlight_extra = on_off(rest.get(1), s.settings.highlight_extra)?,
                     Some("item") => match rest[1..].join("_").to_lowercase().as_str() {
                         "" | "all" | "none" => s.highlight_item = None,
                         name => {
@@ -1336,6 +1348,8 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                                 return Err(tr!("err.not_in_list", item_name(&item)));
                             }
                             s.highlight_item = Some(item);
+                            // Blocks to place, so not the dig view.
+                            s.settings.dig = false;
                             if !s.settings.highlight_wrong {
                                 s.settings.highlight_missing = true;
                             }
@@ -1344,6 +1358,16 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     Some(v) => return Err(tr!("err.highlight", v)),
                 }
                 Ok(highlight_text(s))
+            })?;
+            save_settings(w);
+            Ok(vec![line])
+        }
+        "paste" => crate::paste::command(w, rest),
+        "replace" => crate::replace::command(w, rest),
+        "dig" => {
+            let line = with(|s| -> Result<String, String> {
+                s.settings.dig = on_off(rest.first(), s.settings.dig)?;
+                Ok(if s.settings.dig { tr!("chat.dig_on") } else { tr!("chat.dig_off") })
             })?;
             save_settings(w);
             Ok(vec![line])
@@ -1376,6 +1400,36 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
                     Some("air") => {
                         st.printer.air_place = on_off(rest.get(1), st.printer.air_place)?;
                         if st.printer.air_place { tr!("chat.printer_air_on") } else { tr!("chat.printer_air_off") }
+                    }
+                    Some("inventory" | "inv") => {
+                        st.printer_inventory = on_off(rest.get(1), st.printer_inventory)?;
+                        if st.printer_inventory { tr!("chat.printer_inventory_on") } else { tr!("chat.printer_inventory_off") }
+                    }
+                    Some("style") => {
+                        use horizonmatica_core::human::Style;
+                        st.printer.human.style = match rest.get(1).copied() {
+                            Some("legit") => Style::Legit,
+                            Some("instant") => Style::Instant,
+                            _ => return Err(tr!("err.printer_style")),
+                        };
+                        let name = if st.printer.human.style == Style::Legit { tr!("setting.printer_style.legit") } else { tr!("setting.printer_style.instant") };
+                        tr!("chat.printer_style", name)
+                    }
+                    Some("look") => {
+                        use horizonmatica_core::human::Look;
+                        st.printer.human.look = match rest.get(1).copied() {
+                            Some("camera") => Look::Camera,
+                            Some("hidden") => Look::Hidden,
+                            _ => return Err(tr!("err.printer_look")),
+                        };
+                        let name = if st.printer.human.look == Look::Hidden { tr!("setting.printer_look.hidden") } else { tr!("setting.printer_look.camera") };
+                        tr!("chat.printer_look", name)
+                    }
+                    Some("preset") => {
+                        let name = rest.get(1).copied().unwrap_or_default();
+                        let (interval, preset) = st.printer.human.preset(name).ok_or_else(|| tr!("err.printer_preset"))?;
+                        (st.printer.interval, st.printer.human) = (interval, preset);
+                        tr!("chat.printer_preset", if name == "calm" { tr!("menu.printer.preset_calm") } else { tr!("menu.printer.preset_brisk") })
                     }
                     v => {
                         st.printer_on = on_off(v.as_ref(), st.printer_on)?;
@@ -1455,6 +1509,7 @@ pub const BINDS: &[(&str, &str, &str)] = &[
     ("area_clear", "Clear the area", "key.keyboard.unknown"),
     ("materials_copy", "Copy the material list", "key.keyboard.unknown"),
     ("folder", "Open the schematics folder", "key.keyboard.unknown"),
+    ("paste", "Paste the placement into the world", "key.keyboard.unknown"),
 ];
 
 /// The next layer mode (all, this layer, above, below), as the key cycles them.
@@ -1500,6 +1555,7 @@ pub fn action(w: &World<'_>, action: &str) {
             run(w, &["layer", next])
         }
         "folder" => run(w, &["folder"]),
+        "paste" => run(w, &["paste"]),
         "reload" => run(w, &["reload"]),
         "here" => run(w, &["origin", "here"]),
         "rotate_cw" => run(w, &["rotate", "cw"]),
@@ -2217,6 +2273,7 @@ pub fn tick(w: &World<'_>) {
     with(State::sync_rev);
     scan_step(w);
     save_step(w);
+    crate::replace::step(w);
 }
 
 /// The verifier, over and over, for the selected placement alone (shown or not): its progress
@@ -2233,6 +2290,7 @@ fn scan_step(w: &World<'_>) {
             if s.tally_of != key.0 {
                 s.tally = None;
                 s.missing.clear();
+                s.levels = materials::Levels::default();
                 s.unloaded = 0;
             }
         }
@@ -2245,14 +2303,16 @@ fn scan_step(w: &World<'_>) {
             i += 1;
             let p = [lo[0] + x, lo[1] + y, lo[2] + z];
             if !w.loaded(p) {
-                if s.slots[sel].placement.wanted(p).is_some_and(|b| !b.is_air()) {
+                if let Some(wanted) = s.slots[sel].placement.wanted(p).filter(|b| !b.is_air()).cloned() {
                     s.scan.unloaded += 1;
+                    count_level(w, s, p[1], &wanted, false);
                 }
                 continue;
             }
             let Some((status, at, _)) = quick_status_in(w, s, sel, p) else { continue };
             let wanted = s.state_of(at).clone();
             s.scan.tally.add(status);
+            count_level(w, s, p[1], &wanted, matches!(status, Status::Missing | Status::WrongBlock));
             if matches!(status, Status::Missing | Status::WrongBlock) {
                 let per = u64::from(materials::items_for_state(&wanted));
                 if per > 0
@@ -2268,20 +2328,39 @@ fn scan_step(w: &World<'_>) {
             s.tally_of = key.0;
             s.tally = Some(done.tally);
             s.missing = done.missing;
+            s.levels = done.levels;
             s.unloaded = done.unloaded;
         }
     });
+}
+
+/// The items of one wanted cell, into the scan's count of its level.
+fn count_level(w: &World<'_>, s: &mut State, y: i32, wanted: &BlockState, missing: bool) {
+    let per = u64::from(materials::items_for_state(wanted));
+    if per > 0
+        && let Some(item) = item_for(w, s, wanted)
+    {
+        s.scan.levels.add(y, &item, per, missing);
+    }
 }
 
 // ---------------------------------------------------------------- HUD
 
 /// What the highlights show, in words.
 pub fn highlight_text(s: &State) -> String {
-    let what = match (s.settings.highlight_missing, s.settings.highlight_wrong) {
-        (false, false) => return tr!("hl.off"),
-        (true, false) => tr!("hl.missing"),
-        (false, true) => tr!("hl.wrong"),
-        (true, true) => tr!("hl.both"),
+    let st = &s.settings;
+    if st.dig {
+        return tr!("hl.dig");
+    }
+    let what = match (st.marks_missing(), st.marks_wrong(), st.marks_extra()) {
+        (false, false, false) => return tr!("hl.off"),
+        (true, false, false) => tr!("hl.missing"),
+        (false, true, false) => tr!("hl.wrong"),
+        (true, true, false) => tr!("hl.both"),
+        (false, false, true) => tr!("hl.extra"),
+        (true, false, true) => tr!("hl.missing_extra"),
+        (false, true, true) => tr!("hl.wrong_extra"),
+        (true, true, true) => tr!("hl.all_kinds"),
     };
     match &s.highlight_item {
         Some(item) => tr!("hl.only", what, item_name(item)),
@@ -2320,10 +2399,24 @@ fn copy_materials(w: &World<'_>) -> Result<Vec<String>, String> {
     Ok(vec![tr!("chat.copied", list.len())])
 }
 
+/// The layers shown in words, when not all of them are.
+pub fn layers_shown(s: &State) -> Option<String> {
+    (s.layer != LayerMode::All).then(|| layer_text(s.layer))
+}
+
+/// The selected placement's items in the layers shown. The whole build's are known from the file;
+/// a part's are counted by the verifier, so the list is empty until its first pass is done.
 pub fn material_list(w: &World<'_>) -> Vec<Material> {
     let inv = inventory_counts(w);
     with(|s| {
         let Some(slot) = s.sel() else { return Vec::new() };
+        if s.layer != LayerMode::All {
+            if s.tally().is_none() {
+                return Vec::new();
+            }
+            let (totals, missing) = s.levels.sum(s.layer);
+            return materials::build_list(&totals, &missing, &inv);
+        }
         let missing = if s.tally().is_some() { s.missing.clone() } else { slot.totals.clone() };
         materials::build_list(&slot.totals, &missing, &inv)
     })
@@ -2389,7 +2482,7 @@ pub fn hud_lines(w: &World<'_>) -> Vec<(String, u32)> {
                 l.push((s.easy_note.clone(), 0xAAAAAA));
             }
         }
-        if s.settings.highlight_missing || s.settings.highlight_wrong {
+        if s.settings.marks_missing() || s.settings.marks_wrong() || s.settings.marks_extra() {
             l.push((highlight_text(s), 0x55FFFF));
         }
         if let Some(d) = area {
@@ -2401,6 +2494,7 @@ pub fn hud_lines(w: &World<'_>) -> Vec<(String, u32)> {
         lines.extend(save);
     }
     lines.extend(with(|s| load_lines(s)));
+    lines.extend(crate::paste::hud_lines());
     if tool && with(|s| s.settings.tool_hud) {
         lines.extend(with(|s| tool_lines(s)));
     }

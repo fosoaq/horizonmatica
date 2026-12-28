@@ -220,6 +220,14 @@ impl Region {
             entity_count: 0,
         }
     }
+    /// The palette index of cell `i`, as stored.
+    pub(crate) fn cell(&self, i: u64) -> u32 {
+        self.blocks.get(i)
+    }
+    /// Other cells, for a changed palette.
+    pub(crate) fn set_cells(&mut self, blocks: BitArray) {
+        self.blocks = blocks;
+    }
     pub fn state(&self, local: [i32; 3]) -> &BlockState {
         &self.palette[self.palette_index(local) as usize]
     }
@@ -456,7 +464,10 @@ impl Schematic {
                         "BlockStates".into(),
                         Tag::LongArray(r.blocks.longs().iter().map(|&v| v as i64).collect()),
                     ),
-                    ("TileEntities".into(), Tag::List(vec![])),
+                    (
+                        "TileEntities".into(),
+                        Tag::List(r.block_entities.iter().filter_map(|(p, t)| crate::replace::tile_entity(*p, t)).collect()),
+                    ),
                     ("Entities".into(), Tag::List(vec![])),
                     ("PendingBlockTicks".into(), Tag::List(vec![])),
                 ])),

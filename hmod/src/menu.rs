@@ -132,10 +132,14 @@ fn file_info_cached(dir: &std::path::Path, name: &str, key: &str) -> Option<Resu
 /// The settings of each part of the menu (registered settings, `settings::SPECS`).
 const DISPLAY: &[&str] = &[
     "render", "through", "mode", "alpha", "radius_view", "hide_fluids", "placement_boxes", "show_extra", "show_wrong",
-    "highlight_missing", "highlight_wrong", "strict", "power",
+    "highlight_missing", "highlight_wrong", "highlight_extra", "dig", "strict", "power",
 ];
 const HUD: &[&str] = &["hud", "materials_hud"];
-const PRINTER: &[&str] = &["printer_interval", "printer_reach", "air_place"];
+const PRINTER: &[&str] = &[
+    "printer_style", "printer_look", "printer_interval", "printer_jitter", "printer_turn", "printer_cone", "printer_switch", "printer_fetch",
+    "printer_rest_every", "printer_rest", "printer_mouse_pause", "printer_reach", "printer_crouch", "printer_order", "printer_walk",
+    "printer_inventory", "air_place",
+];
 const EASY_PLACE: &[&str] = &["easy_place", "easy_interval", "easy_air"];
 const SELECTION: &[&str] = &["tool", "tool_mode", "tool_range", "tool_target", "tool_fluids", "tool_hud"];
 
@@ -797,8 +801,17 @@ fn tab_tool(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
 fn tab_printer(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
     let (on, placed, note, loaded) = runtime::with(|s| (s.settings.printer_on, s.placed, s.printer_note.clone(), !s.slots.is_empty()));
     let label = if on { tr!("menu.printer.on") } else { tr!("menu.printer.off") };
-    if ui.button_tip([r[0], r[1], r[2], 20.0], &label, loaded, &[&tr!("menu.printer.tip")]) {
+    // The printer and the paste share the top row.
+    let main_w = (r[2] * 0.6).floor();
+    if ui.button_tip([r[0], r[1], main_w, 20.0], &label, loaded, &[&tr!("menu.printer.tip")]) {
         act(w, &["printer"]);
+    }
+    let pasting = crate::paste::active();
+    let label = if pasting { tr!("menu.printer.paste_stop") } else { tr!("menu.printer.paste") };
+    let tip = [tr!("menu.printer.paste_tip_1"), tr!("menu.printer.paste_tip_2")];
+    let tip: Vec<&str> = tip.iter().map(String::as_str).collect();
+    if ui.button_tip([r[0] + main_w + 4.0, r[1], r[2] - main_w - 4.0, 20.0], &label, loaded || pasting, &tip) {
+        act(w, if pasting { &["paste", "cancel"] } else { &["paste"] });
     }
     let mut y = r[1] + 26.0;
     if !loaded {
@@ -811,14 +824,28 @@ fn tab_printer(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
         ui.text_fit(r[0], y, r[2], &note, 0xA0A0A0);
     }
     y += 16.0;
-    y += settings_grid(ui, w, PRINTER, [r[0], y, r[2], 0.0], 2) + 4.0;
+    // The settings below, scrolled where the window is too low for them: the presets' row, the
+    // printer's grid, a title and the easy place's grid.
+    let area = [r[0], y, r[2], r[1] + r[3] - y];
+    let content = 24.0 + PRINTER.len().div_ceil(2) as f32 * 24.0 + 4.0 + 13.0 + EASY_PLACE.len().div_ceil(2) as f32 * 24.0 + 24.0;
+    let wd = if content > area[3] { area[2] - 10.0 } else { area[2] };
+    let mut y = ui.scroll_begin("printer", area, content);
+    let half = ((wd - 4.0) / 2.0).floor();
+    let tip = [tr!("menu.printer.preset_tip")];
+    let tip: Vec<&str> = tip.iter().map(String::as_str).collect();
+    if ui.button_tip([r[0], y, half, 20.0], &tr!("menu.printer.preset_calm"), true, &tip) {
+        act(w, &["printer", "preset", "calm"]);
+    }
+    if ui.button_tip([r[0] + half + 4.0, y, wd - half - 4.0, 20.0], &tr!("menu.printer.preset_brisk"), true, &tip) {
+        act(w, &["printer", "preset", "brisk"]);
+    }
+    y += 24.0;
+    y += settings_grid(ui, w, PRINTER, [r[0], y, wd, 0.0], 2) + 4.0;
     ui.text(r[0], y + 2.0, &tr!("setting.easy_place"), 0xFFFFFF);
     y += 13.0;
-    y += settings_grid(ui, w, EASY_PLACE, [r[0], y, r[2], 0.0], 2);
-    // The note at the bottom, where the window leaves room for it.
-    if y <= r[1] + r[3] - 22.0 {
-        ui.text_wrapped(r[0], r[1] + r[3] - 20.0, r[2], &tr!("menu.printer.note"), 0x808080);
-    }
+    y += settings_grid(ui, w, EASY_PLACE, [r[0], y, wd, 0.0], 2);
+    ui.text_wrapped(r[0], y + 4.0, wd, &tr!("menu.printer.note"), 0x808080);
+    ui.scroll_end("printer", area, content);
 }
 
 fn tab_display(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
@@ -846,6 +873,9 @@ fn tab_display(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
 }
 
 fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
+    if crate::replace::open() {
+        return crate::replace::view(w, ui, r);
+    }
     let list = runtime::material_list(w);
     let hud = runtime::with(|s| s.settings.materials_hud);
     let hud_label = tr!("menu.mat.hud", on_off(hud));
@@ -859,32 +889,71 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
     if ui.button_tip([r[0] + r[2] - bw - copy_w - 4.0, r[1], copy_w, 20.0], &copy_label, !list.is_empty(), &[&tr!("menu.mat.copy_tip")]) {
         act(w, &["materials", "copy"]);
     }
+    let replace_label = tr!("menu.mat.replace");
+    let replace_w = (ui.text_width(&replace_label) + 16.0).max(78.0);
+    let tip = [tr!("menu.mat.replace_tip_1"), tr!("menu.mat.replace_tip_2")];
+    let tip: Vec<&str> = tip.iter().map(String::as_str).collect();
+    let loaded = runtime::with(|s| s.sel().is_some());
+    if ui.button_tip([r[0] + r[2] - bw - copy_w - replace_w - 8.0, r[1], replace_w, 20.0], &replace_label, loaded, &tip) {
+        crate::replace::set_open(true);
+    }
     let fetch: u64 = list.iter().map(|m| m.to_fetch()).sum();
-    let summary = if list.is_empty() { tr!("menu.mat.empty") } else { tr!("menu.mat.summary", list.len(), fetch) };
-    ui.text_fit(r[0], r[1] + 6.0, r[2] - bw - copy_w - 12.0, &summary, 0xE0E0E0);
+    let (shown_layers, counting) = runtime::with(|s| (runtime::layers_shown(s), s.sel().is_some() && s.tally().is_none()));
+    let summary = match &shown_layers {
+        Some(l) if counting => tr!("menu.mat.counting", l),
+        Some(l) if list.is_empty() => tr!("menu.mat.none_in", l),
+        Some(l) => tr!("menu.mat.summary_in", list.len(), l, fetch),
+        None if list.is_empty() => tr!("menu.mat.empty"),
+        None => tr!("menu.mat.summary", list.len(), fetch),
+    };
+    ui.text_fit(r[0], r[1] + 6.0, r[2] - bw - copy_w - replace_w - 16.0, &summary, 0xE0E0E0);
     // The highlights: what they mark, and a row of the list below picks one item.
-    let (missing, wrong, only) = runtime::with(|s| (s.settings.highlight_missing, s.settings.highlight_wrong, s.highlight_item.clone()));
+    let (missing, wrong, extra, dig, only) = runtime::with(|s| {
+        let st = &s.settings;
+        (st.marks_missing(), st.marks_wrong(), st.marks_extra(), st.dig, s.highlight_item.clone())
+    });
     let title = tr!("menu.mat.highlight");
     ui.text(r[0], r[1] + 30.0, &title, 0xE0E0E0);
     let tip = tr!("menu.mat.highlight_tip");
     let (missing_label, wrong_label) = (tr!("menu.mat.missing", on_off(missing)), tr!("menu.mat.wrong", on_off(wrong)));
+    let extra_label = tr!("menu.mat.extra", on_off(extra));
     let x1 = r[0] + (ui.text_width(&title) + 6.0).max(52.0);
-    let w1 = (ui.text_width(&missing_label) + 14.0).max(86.0);
-    let w2 = (ui.text_width(&wrong_label) + 14.0).max(80.0);
-    if ui.button_tip([x1, r[1] + 24.0, w1, 20.0], &missing_label, true, &[&tip]) {
+    let w1 = (ui.text_width(&missing_label) + 14.0).max(80.0);
+    let w2 = (ui.text_width(&wrong_label) + 14.0).max(72.0);
+    let w3 = (ui.text_width(&extra_label) + 14.0).max(68.0);
+    if ui.button_tip([x1, r[1] + 24.0, w1, 20.0], &missing_label, !dig, &[&tip]) {
         runtime::with(|s| s.settings.highlight_missing = !s.settings.highlight_missing);
         runtime::save_settings(w);
     }
-    if ui.button_tip([x1 + w1 + 4.0, r[1] + 24.0, w2, 20.0], &wrong_label, true, &[&tip]) {
+    if ui.button_tip([x1 + w1 + 4.0, r[1] + 24.0, w2, 20.0], &wrong_label, !dig, &[&tip]) {
         runtime::with(|s| s.settings.highlight_wrong = !s.settings.highlight_wrong);
         runtime::save_settings(w);
     }
+    let extra_tip = [tr!("menu.mat.extra_tip_1"), tr!("menu.mat.extra_tip_2")];
+    let extra_tip: Vec<&str> = extra_tip.iter().map(String::as_str).collect();
+    if ui.button_tip([x1 + w1 + w2 + 8.0, r[1] + 24.0, w3, 20.0], &extra_label, !dig, &extra_tip) {
+        runtime::with(|s| s.settings.highlight_extra = !s.settings.highlight_extra);
+        runtime::save_settings(w);
+    }
     let shown = only.as_deref().map_or_else(|| tr!("menu.mat.all_items"), runtime::pretty_item);
-    let x3 = x1 + w1 + w2 + 8.0;
+    let x3 = x1 + w1 + w2 + w3 + 12.0;
     if ui.button_tip([x3, r[1] + 24.0, r[0] + r[2] - x3, 20.0], &shown, only.is_some(), &[&tr!("menu.mat.only_tip")]) {
         runtime::with(|s| s.highlight_item = None);
     }
-    let table = [r[0], r[1] + 48.0, r[2], r[3] - 48.0];
+    // The layers: the list is for those shown.
+    let third = ((r[2] - 8.0) / 3.0).floor();
+    let layers = runtime::with(|s| runtime::layer_text(s.layer));
+    if ui.button_tip([r[0], r[1] + 48.0, third, 20.0], &tr!("chat.layers", layers), true, &[&tr!("menu.mat.layers_tip")]) {
+        let next = runtime::next_layer_mode();
+        act(w, &["layer", next]);
+    }
+    if ui.button([r[0] + third + 4.0, r[1] + 48.0, third, 20.0], &tr!("menu.pl.layer_down"), true) {
+        act(w, &["layer", "down"]);
+    }
+    if ui.button([r[0] + 2.0 * (third + 4.0), r[1] + 48.0, r[2] - 2.0 * (third + 4.0), 20.0], &tr!("menu.pl.layer_up"), true) {
+        act(w, &["layer", "up"]);
+    }
+    let table = [r[0], r[1] + 72.0, r[2], r[3] - 72.0];
     let cols = [table[0] + table[2] - 150.0, table[0] + table[2] - 90.0, table[0] + table[2] - 12.0];
     ui.text(table[0] + 24.0, table[1], &tr!("menu.mat.col_item"), 0xFFFFFF);
     ui.text_right(cols[0], table[1], &tr!("menu.mat.col_missing"), 0xFFFFFF);
@@ -917,6 +986,9 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
             runtime::with(|s| {
                 let again = s.highlight_item.as_deref() == Some(m.item.as_str());
                 s.highlight_item = (!again).then(|| m.item.clone());
+                if !again {
+                    s.settings.dig = false;
+                }
                 if !again && !s.settings.highlight_wrong {
                     s.settings.highlight_missing = true;
                 }

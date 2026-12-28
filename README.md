@@ -2,6 +2,11 @@
 
 # Horizonmatica
 
+> **This is a fork** of [keksi2k/horizonmatica](https://github.com/keksi2k/horizonmatica) with extras: a printer that
+> builds like a player, pasting with commands, replacing blocks in a schematic, a dig mode and the material list of
+> the layers shown. What is added, and which Horizon build a release is for: [FORK.md](FORK.md). The rest of this
+> page is the original's and holds here too.
+
 A native mod for [Horizon](https://github.com/horizon-rust/horizon) (Minecraft Java Edition 26.4.1, rewritten in Rust):
 show schematics as ghost blocks, check your build against them, get a material list, and let a **printer**
 (auto-build) place the missing blocks. Horizonmatica is a re-creation of **Litematica** for Horizon.
