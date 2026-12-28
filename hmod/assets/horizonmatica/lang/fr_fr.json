@@ -1,4 +1,8 @@
 {
+  "horizonmatica.menu.mat.counting": "Comptage de %s…",
+  "horizonmatica.menu.mat.none_in": "Rien n'est nécessaire dans %s.",
+  "horizonmatica.menu.mat.summary_in": "%s sortes dans %s, %s à chercher",
+  "horizonmatica.menu.mat.layers_tip": "La liste et l'overlay montrent ces couches (Origine)",
   "horizonmatica.setting.render": "Affichage",
   "horizonmatica.setting.through": "Voir à travers les blocs",
   "horizonmatica.setting.mode": "Mode",

@@ -25,6 +25,8 @@ struct Scan {
     index: u64,
     tally: Tally,
     missing: BTreeMap<String, u64>,
+    /// What the placement needs and lacks, level by level (for the layers shown).
+    levels: materials::Levels,
     unloaded: u64,
 }
 
@@ -95,6 +97,8 @@ pub struct State {
     tally_of: u64,
     tally: Option<Tally>,
     pub missing: BTreeMap<String, u64>,
+    /// The verifier's last full count level by level: the material list of the layers shown.
+    pub levels: materials::Levels,
     unloaded: u64,
     /// Palette entry (slot id, region, index) -> what the game makes of it, for `resolved_rev`.
     resolved: HashMap<(u64, usize, u32), Resolved>,
@@ -417,6 +421,7 @@ fn reset_caches(s: &mut State) {
     s.scan = Scan::default();
     s.tally = None;
     s.missing.clear();
+    s.levels = materials::Levels::default();
     s.unloaded = 0;
     s.recent.clear();
     s.stuck.clear();
@@ -2233,6 +2238,7 @@ fn scan_step(w: &World<'_>) {
             if s.tally_of != key.0 {
                 s.tally = None;
                 s.missing.clear();
+                s.levels = materials::Levels::default();
                 s.unloaded = 0;
             }
         }
@@ -2245,14 +2251,16 @@ fn scan_step(w: &World<'_>) {
             i += 1;
             let p = [lo[0] + x, lo[1] + y, lo[2] + z];
             if !w.loaded(p) {
-                if s.slots[sel].placement.wanted(p).is_some_and(|b| !b.is_air()) {
+                if let Some(wanted) = s.slots[sel].placement.wanted(p).filter(|b| !b.is_air()).cloned() {
                     s.scan.unloaded += 1;
+                    count_level(w, s, p[1], &wanted, false);
                 }
                 continue;
             }
             let Some((status, at, _)) = quick_status_in(w, s, sel, p) else { continue };
             let wanted = s.state_of(at).clone();
             s.scan.tally.add(status);
+            count_level(w, s, p[1], &wanted, matches!(status, Status::Missing | Status::WrongBlock));
             if matches!(status, Status::Missing | Status::WrongBlock) {
                 let per = u64::from(materials::items_for_state(&wanted));
                 if per > 0
@@ -2268,9 +2276,20 @@ fn scan_step(w: &World<'_>) {
             s.tally_of = key.0;
             s.tally = Some(done.tally);
             s.missing = done.missing;
+            s.levels = done.levels;
             s.unloaded = done.unloaded;
         }
     });
+}
+
+/// The items of one wanted cell, into the scan's count of its level.
+fn count_level(w: &World<'_>, s: &mut State, y: i32, wanted: &BlockState, missing: bool) {
+    let per = u64::from(materials::items_for_state(wanted));
+    if per > 0
+        && let Some(item) = item_for(w, s, wanted)
+    {
+        s.scan.levels.add(y, &item, per, missing);
+    }
 }
 
 // ---------------------------------------------------------------- HUD
@@ -2320,10 +2339,24 @@ fn copy_materials(w: &World<'_>) -> Result<Vec<String>, String> {
     Ok(vec![tr!("chat.copied", list.len())])
 }
 
+/// The layers shown in words, when not all of them are.
+pub fn layers_shown(s: &State) -> Option<String> {
+    (s.layer != LayerMode::All).then(|| layer_text(s.layer))
+}
+
+/// The selected placement's items in the layers shown. The whole build's are known from the file;
+/// a part's are counted by the verifier, so the list is empty until its first pass is done.
 pub fn material_list(w: &World<'_>) -> Vec<Material> {
     let inv = inventory_counts(w);
     with(|s| {
         let Some(slot) = s.sel() else { return Vec::new() };
+        if s.layer != LayerMode::All {
+            if s.tally().is_none() {
+                return Vec::new();
+            }
+            let (totals, missing) = s.levels.sum(s.layer);
+            return materials::build_list(&totals, &missing, &inv);
+        }
         let missing = if s.tally().is_some() { s.missing.clone() } else { slot.totals.clone() };
         materials::build_list(&slot.totals, &missing, &inv)
     })

@@ -1,4 +1,8 @@
 {
+  "horizonmatica.menu.mat.counting": "Zähle %s…",
+  "horizonmatica.menu.mat.none_in": "In %s wird nichts gebraucht.",
+  "horizonmatica.menu.mat.summary_in": "%s Sorten in %s, %s zu holen",
+  "horizonmatica.menu.mat.layers_tip": "Liste und Overlay zeigen diese Ebenen (Pos1)",
   "horizonmatica.setting.render": "Anzeige",
   "horizonmatica.setting.through": "Durch Blöcke sehen",
   "horizonmatica.setting.mode": "Modus",

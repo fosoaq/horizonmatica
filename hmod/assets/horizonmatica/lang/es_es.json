@@ -1,4 +1,8 @@
 {
+  "horizonmatica.menu.mat.counting": "Contando %s…",
+  "horizonmatica.menu.mat.none_in": "No se necesita nada en %s.",
+  "horizonmatica.menu.mat.summary_in": "%s tipos en %s, faltan por buscar %s",
+  "horizonmatica.menu.mat.layers_tip": "La lista y el overlay muestran estas capas (Inicio)",
   "horizonmatica.setting.render": "Visualización",
   "horizonmatica.setting.through": "Ver a través de los bloques",
   "horizonmatica.setting.mode": "Modo",

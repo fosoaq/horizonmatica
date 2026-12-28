@@ -1,4 +1,8 @@
 {
+  "horizonmatica.menu.mat.counting": "Counting %s…",
+  "horizonmatica.menu.mat.none_in": "Nothing is needed in %s.",
+  "horizonmatica.menu.mat.summary_in": "%s kinds in %s, %s to fetch",
+  "horizonmatica.menu.mat.layers_tip": "The list and the overlay show these layers (Home)",
   "horizonmatica.setting.render": "Rendering",
   "horizonmatica.setting.through": "See through blocks",
   "horizonmatica.setting.mode": "Mode",

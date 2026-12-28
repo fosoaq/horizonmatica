@@ -860,7 +860,14 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
         act(w, &["materials", "copy"]);
     }
     let fetch: u64 = list.iter().map(|m| m.to_fetch()).sum();
-    let summary = if list.is_empty() { tr!("menu.mat.empty") } else { tr!("menu.mat.summary", list.len(), fetch) };
+    let (shown_layers, counting) = runtime::with(|s| (runtime::layers_shown(s), s.sel().is_some() && s.tally().is_none()));
+    let summary = match &shown_layers {
+        Some(l) if counting => tr!("menu.mat.counting", l),
+        Some(l) if list.is_empty() => tr!("menu.mat.none_in", l),
+        Some(l) => tr!("menu.mat.summary_in", list.len(), l, fetch),
+        None if list.is_empty() => tr!("menu.mat.empty"),
+        None => tr!("menu.mat.summary", list.len(), fetch),
+    };
     ui.text_fit(r[0], r[1] + 6.0, r[2] - bw - copy_w - 12.0, &summary, 0xE0E0E0);
     // The highlights: what they mark, and a row of the list below picks one item.
     let (missing, wrong, only) = runtime::with(|s| (s.settings.highlight_missing, s.settings.highlight_wrong, s.highlight_item.clone()));
@@ -884,7 +891,20 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
     if ui.button_tip([x3, r[1] + 24.0, r[0] + r[2] - x3, 20.0], &shown, only.is_some(), &[&tr!("menu.mat.only_tip")]) {
         runtime::with(|s| s.highlight_item = None);
     }
-    let table = [r[0], r[1] + 48.0, r[2], r[3] - 48.0];
+    // The layers: the list is for those shown.
+    let third = ((r[2] - 8.0) / 3.0).floor();
+    let layers = runtime::with(|s| runtime::layer_text(s.layer));
+    if ui.button_tip([r[0], r[1] + 48.0, third, 20.0], &tr!("chat.layers", layers), true, &[&tr!("menu.mat.layers_tip")]) {
+        let next = runtime::next_layer_mode();
+        act(w, &["layer", next]);
+    }
+    if ui.button([r[0] + third + 4.0, r[1] + 48.0, third, 20.0], &tr!("menu.pl.layer_down"), true) {
+        act(w, &["layer", "down"]);
+    }
+    if ui.button([r[0] + 2.0 * (third + 4.0), r[1] + 48.0, r[2] - 2.0 * (third + 4.0), 20.0], &tr!("menu.pl.layer_up"), true) {
+        act(w, &["layer", "up"]);
+    }
+    let table = [r[0], r[1] + 72.0, r[2], r[3] - 72.0];
     let cols = [table[0] + table[2] - 150.0, table[0] + table[2] - 90.0, table[0] + table[2] - 12.0];
     ui.text(table[0] + 24.0, table[1], &tr!("menu.mat.col_item"), 0xFFFFFF);
     ui.text_right(cols[0], table[1], &tr!("menu.mat.col_missing"), 0xFFFFFF);
