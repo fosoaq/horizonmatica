@@ -254,6 +254,8 @@ struct Out {
         out.iter().all(|&n| n < 8)
     }
 
+    // Where the view is: the game side builds the overlay around it (a free camera too).
+    horizonmatica::overlay::set_camera(world.camera.to_array());
     let mut scene = horizonmatica::overlay::SCENE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(scene) = scene.as_mut() else { return };
     if !scene.visible || (scene.sections.is_empty() && scene.marks.is_empty()) {

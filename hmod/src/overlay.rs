@@ -95,6 +95,23 @@ pub static SCENE: Mutex<Option<Scene>> = Mutex::new(None);
 /// The render side's GPU objects (a type of its own).
 pub static GPU: Mutex<Option<Box<dyn Any + Send>>> = Mutex::new(None);
 
+/// Where the camera was in the last frame drawn, which the overlay is built around: it differs
+/// from the player's place when the view is free (a freecam far from the body).
+static CAMERA: Mutex<Option<[f64; 3]>> = Mutex::new(None);
+
+/// The render side tells where the camera is, each frame.
+pub fn set_camera(at: [f64; 3]) {
+    *CAMERA.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
+}
+
+/// The block the overlay and the highlights are built around: the camera's, or before the first
+/// frame the player's.
+fn view_center(w: &World<'_>) -> Option<[i32; 3]> {
+    let me = w.feet()?;
+    let camera = *CAMERA.lock().unwrap_or_else(|e| e.into_inner());
+    Some(camera.map_or(me, |c| c.map(|v| v.floor() as i32)))
+}
+
 /// Whether the render side needs the world's depth this frame (`render_needs`).
 pub fn wants_world_depth() -> bool {
     let s = SCENE.lock().unwrap_or_else(|e| e.into_inner());
@@ -288,7 +305,7 @@ pub fn tick(host: &dyn ClientHost, ops: &dyn GameOps) {
 /// world section changed (a block set, a chunk loaded) or what it shows did, nearest first, and
 /// only as many per tick as fit in `MESH_BUDGET`.
 fn rebuild(w: &World<'_>, ops: &dyn GameOps) {
-    let Some(me) = w.feet() else { return };
+    let Some(me) = view_center(w) else { return };
     let start = Instant::now();
     if take_lost() {
         mesh(|m| m.key = None);
@@ -633,7 +650,7 @@ fn normalize(a: [f32; 3]) -> [f32; 3] {
 /// Keeps the highlights up to date for the shown placements, however far they reach (the render
 /// radius and the face limit don't count here), nearest first.
 fn marks_step(w: &World<'_>, ops: &dyn GameOps) {
-    let Some(me) = w.feet() else { return };
+    let Some(me) = view_center(w) else { return };
     if mesh(|m| m.key.is_none()) {
         return;
     }
