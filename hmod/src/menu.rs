@@ -855,6 +855,9 @@ fn tab_display(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
 }
 
 fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
+    if crate::replace::open() {
+        return crate::replace::view(w, ui, r);
+    }
     let list = runtime::material_list(w);
     let hud = runtime::with(|s| s.settings.materials_hud);
     let hud_label = tr!("menu.mat.hud", on_off(hud));
@@ -868,6 +871,14 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
     if ui.button_tip([r[0] + r[2] - bw - copy_w - 4.0, r[1], copy_w, 20.0], &copy_label, !list.is_empty(), &[&tr!("menu.mat.copy_tip")]) {
         act(w, &["materials", "copy"]);
     }
+    let replace_label = tr!("menu.mat.replace");
+    let replace_w = (ui.text_width(&replace_label) + 16.0).max(78.0);
+    let tip = [tr!("menu.mat.replace_tip_1"), tr!("menu.mat.replace_tip_2")];
+    let tip: Vec<&str> = tip.iter().map(String::as_str).collect();
+    let loaded = runtime::with(|s| s.sel().is_some());
+    if ui.button_tip([r[0] + r[2] - bw - copy_w - replace_w - 8.0, r[1], replace_w, 20.0], &replace_label, loaded, &tip) {
+        crate::replace::set_open(true);
+    }
     let fetch: u64 = list.iter().map(|m| m.to_fetch()).sum();
     let (shown_layers, counting) = runtime::with(|s| (runtime::layers_shown(s), s.sel().is_some() && s.tally().is_none()));
     let summary = match &shown_layers {
@@ -877,7 +888,7 @@ fn tab_materials(w: &World<'_>, ui: &mut Ui<'_>, r: Rect) {
         None if list.is_empty() => tr!("menu.mat.empty"),
         None => tr!("menu.mat.summary", list.len(), fetch),
     };
-    ui.text_fit(r[0], r[1] + 6.0, r[2] - bw - copy_w - 12.0, &summary, 0xE0E0E0);
+    ui.text_fit(r[0], r[1] + 6.0, r[2] - bw - copy_w - replace_w - 16.0, &summary, 0xE0E0E0);
     // The highlights: what they mark, and a row of the list below picks one item.
     let (missing, wrong, extra, dig, only) = runtime::with(|s| {
         let st = &s.settings;

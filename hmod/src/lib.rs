@@ -11,6 +11,7 @@ pub mod memory;
 mod menu;
 pub mod overlay;
 mod paste;
+mod replace;
 mod runtime;
 mod settings;
 mod store;

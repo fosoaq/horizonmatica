@@ -412,7 +412,7 @@ fn restore_step(w: &World<'_>) {
 
 // ---------------------------------------------------------------- block lookups
 
-fn reset_caches(s: &mut State) {
+pub(crate) fn reset_caches(s: &mut State) {
     // Keyed by palette index and checked only against the placement's revision, which a new
     // placement starts again at 0: without this a new schematic shows the old one's blocks.
     s.resolved.clear();
@@ -514,7 +514,7 @@ pub fn status_at(w: &World<'_>, s: &mut State, p: [i32; 3]) -> Option<(Status, B
 // ---------------------------------------------------------------- loading
 
 /// Counts every item a placement needs (once per load).
-fn count_totals(w: &World<'_>, s: &mut State, p: &Placement, histograms: &[Vec<u64>]) -> BTreeMap<String, u64> {
+pub(crate) fn count_totals(w: &World<'_>, s: &mut State, p: &Placement, histograms: &[Vec<u64>]) -> BTreeMap<String, u64> {
     let mut counts: BTreeMap<String, u64> = BTreeMap::new();
     for (ri, histogram) in histograms.iter().enumerate() {
         let palette = &p.palettes()[ri];
@@ -871,6 +871,7 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
     ("printer", &["on", "off", "speed", "reach", "air"], None),
     ("easyplace", &["on", "off", "every", "air"], None),
     ("paste", &["replace", "cancel", "status", "speed"], None),
+    ("replace", &["undo", "reset", "save"], Some("block block")),
     ("folder", &[], None),
     ("credits", &[], None),
 ];
@@ -878,7 +879,7 @@ pub const WORDS: &[(&str, &[&str], Option<&str>)] = &[
 /// `/hm help`'s lines (the commands' words stay English; what they do is translated).
 fn help_lines() -> Vec<String> {
     let mut lines: Vec<String> = (1..=13).map(|i| tr!(&format!("help.{i}"))).collect();
-    lines.extend([tr!("help.highlight_extra"), tr!("help.dig"), tr!("help.paste")]);
+    lines.extend([tr!("help.highlight_extra"), tr!("help.dig"), tr!("help.paste"), tr!("help.replace")]);
     lines
 }
 
@@ -1362,6 +1363,7 @@ pub fn run(w: &World<'_>, args: &[&str]) -> Result<Vec<String>, String> {
             Ok(vec![line])
         }
         "paste" => crate::paste::command(w, rest),
+        "replace" => crate::replace::command(w, rest),
         "dig" => {
             let line = with(|s| -> Result<String, String> {
                 s.settings.dig = on_off(rest.first(), s.settings.dig)?;
@@ -2241,6 +2243,7 @@ pub fn tick(w: &World<'_>) {
     with(State::sync_rev);
     scan_step(w);
     save_step(w);
+    crate::replace::step(w);
 }
 
 /// The verifier, over and over, for the selected placement alone (shown or not): its progress

@@ -12,6 +12,7 @@ pub mod nbt;
 pub mod paste;
 pub mod placement;
 pub mod printer;
+pub mod replace;
 pub mod schematic;
 pub mod transform;
 pub mod verify;
