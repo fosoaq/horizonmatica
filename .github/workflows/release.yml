@@ -1,0 +1,48 @@
+name: Release
+
+# A tag vX.Y.Z publishes Horizonmatica X.Y.Z: the tests run, the .hmod is packed and attached to a GitHub release.
+# The tag must equal the version in hmod/horizon-mod.toml. Release notes: the tag's own message when it is an
+# annotated tag (git tag -a vX.Y.Z -m "..."), else GitHub's list of changes.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag matches the manifest
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' hmod/horizon-mod.toml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, but hmod/horizon-mod.toml says $version"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests and language files
+        run: |
+          cargo test -p horizonmatica-core
+          python3 tools/check_lang.py
+      - name: Pack the .hmod
+        run: |
+          file=$(python3 tools/pack_hmod.py dist | tail -1)
+          (cd dist && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          # The checkout writes the commit under the tag's name, which drops an annotated tag's message.
+          git fetch -f --no-tags origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")
+          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = tag ] && [ -n "$notes" ]; then
+            printf '%s\n' "$notes" > notes.md
+            gh release create "$GITHUB_REF_NAME" --title "Horizonmatica $version" --notes-file notes.md dist/*
+          else
+            gh release create "$GITHUB_REF_NAME" --title "Horizonmatica $version" --generate-notes dist/*
+          fi
