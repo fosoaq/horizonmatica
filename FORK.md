@@ -96,9 +96,8 @@ from the body, the schematic shows its real blocks there.
 Horizon's launcher: Mods › **Add from GitHub** › `https://github.com/fosoaq/horizonmatica`, then Build.
 
 The mod changes the game's own code, so it builds only on the exact Horizon build its manifest names
-(`[native] horizon` in `hmod/horizon-mod.toml`). The current release is made for Horizon `aa3b280`, the last commit
-for Minecraft 26.3, which no Nightly carries; on a Horizon Nightly, take the original from the launcher's mod list
-until a release here follows Minecraft 26.4.1.
+(`[native] horizon` in `hmod/horizon-mod.toml`). The current release is made for Horizon `0632bb9`
+(Nightly 2027-01-01, Minecraft 26.4.1).
 
 ## Building and testing
 

@@ -28,9 +28,9 @@ use mod_api::{
 use world::World;
 
 pub const ID: &str = "horizonmatica";
-pub const VERSION: &str = "0.10.1";
-/// The data version of the game the mod is pinned to (26.3), written into saved files.
-pub const DATA_VERSION: i32 = 5023;
+pub const VERSION: &str = "0.11.0";
+/// The data version of the game the mod is pinned to (26.4.1), written into saved files.
+pub const DATA_VERSION: i32 = 5141;
 
 /// Who Horizonmatica owes its design to (`/horizonmatica credits`).
 pub fn credits() -> Vec<String> {
